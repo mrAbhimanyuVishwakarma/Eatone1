@@ -211,7 +211,7 @@ export default function App() {
       </div>
       <header>
         <Link to="/" className="logo" aria-label="EatOne home">
-          eat.<span>one1</span>
+          Eat<span>One</span>
           <i>good food. good mood.</i>
         </Link>
         <nav aria-label="Main navigation">
@@ -820,7 +820,7 @@ function Footer() {
       <div className="footer-top">
         <div className="footer-brand">
           <Link className="logo" to="/">
-            eat.<span>one1</span>
+            Eat<span>One</span>
             <i>good food. good mood.</i>
           </Link>
           <p>

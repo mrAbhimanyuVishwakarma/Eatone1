@@ -233,6 +233,7 @@ export default function App() {
           </div>
           <Link to="/our-story">Our story</Link>
           <Link to="/journal">The snack journal</Link>
+          <Link to="/faq">FAQ</Link>
           <Link
             className={pathname === "/account/orders" ? "active" : ""}
             to="/track-order"
@@ -275,6 +276,7 @@ export default function App() {
             ["Shop all", "/shop"],
             ["Our story", "/our-story"],
             ["The snack journal", "/journal"],
+            ["FAQ", "/faq"],
             ["Track order", "/track-order"],
             ["Your account", user ? "/account" : "/login"],
             ["Wishlist", "/wishlist"],
@@ -322,6 +324,10 @@ export default function App() {
           <Story />
         ) : pathname === "/journal" ? (
           <Journal />
+        ) : pathname === "/faq" ? (
+          <Faq />
+        ) : pathname === "/contact" ? (
+          <Contact />
         ) : pathname.startsWith("/policies/") ? (
           <Policy kind={pathname.split("/")[2]} />
         ) : (
@@ -821,6 +827,24 @@ function Policy({ kind }) {
     </section>
   );
 }
+function Faq() {
+  const questions = [
+    ["Where does EatOne deliver?", "We deliver across India where the configured courier service is available. Shipping is calculated from packed weight and destination at checkout."],
+    ["How do I pay?", "Place your order, pay the exact amount using the displayed UPI details, then submit the UPI transaction ID and screenshot. The order is confirmed only after EatOne verifies the payment in the receiving account."],
+    ["How do I track my order?", "Use Track order with your order ID and delivery mobile number. Courier details appear after dispatch."],
+    ["How should I store the products?", "Follow the storage and best-before information on each product page and pack. Keep products sealed in a cool, dry place unless the pack says otherwise."],
+    ["Where can I check ingredients and allergens?", "Every product page lists the supplied ingredients and known allergens. Contact EatOne before ordering if cross-contamination or a dietary restriction is a concern."],
+    ["Can I change or cancel an order?", "Contact EatOne on WhatsApp immediately with the order ID. Changes are not guaranteed after payment verification or dispatch."],
+    ["What if an item arrives damaged or incorrect?", "Contact EatOne promptly with your order ID and clear photos. Eligibility is handled under the published returns and refunds policy."],
+    ["Do you offer Cash on Delivery?", "No. EatOne currently accepts online UPI payment with manual verification."],
+  ];
+  return <section className="section policy faq-page"><span className="eyebrow">A LITTLE HELP</span><h1>Frequently asked questions.</h1><div className="faq-list">{questions.map(([q,a])=><details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>;
+}
+function Contact() {
+  const { config } = useStore();
+  const s = config?.settings || {};
+  return <section className="section policy contact-page"><span className="eyebrow">SAY HELLO</span><h1>We’re here to help.</h1><p>Questions about products, allergens, payment or an order? Include your order ID when contacting us.</p><div className="contact-grid"><a className="panel" href={`https://wa.me/${s.whatsapp || "918618401072"}`} target="_blank" rel="noreferrer"><strong>WhatsApp</strong><span>Chat with EatOne</span></a><a className="panel" href={`mailto:${s.contactEmail || "eatonebusiness@gmail.com"}`}><strong>Email</strong><span>{s.contactEmail || "eatonebusiness@gmail.com"}</span></a><a className="panel" href={s.instagram || "https://www.instagram.com/eat.one1/"} target="_blank" rel="noreferrer"><strong>Instagram</strong><span>@eat.one1</span></a><div className="panel"><strong>Based in</strong><span>{s.businessAddress || "Bangalore, India"}</span></div></div></section>;
+}
 function Footer() {
   const { config, user } = useStore();
   const s = config?.settings;
@@ -865,6 +889,8 @@ function Footer() {
         <div>
           <h3>A little help</h3>
           <Link to="/track-order">Track your order</Link>
+          <Link to="/faq">Frequently asked questions</Link>
+          <Link to="/contact">Contact us</Link>
           <Link to="/policies/shipping">Shipping & delivery</Link>
           <Link to="/policies/refunds">Returns & refunds</Link>
           <Link to="/account">My account</Link>

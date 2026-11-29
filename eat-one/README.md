@@ -2,7 +2,7 @@
 
 Production-ready foundation for the **EatOne** snack storefront and its protected admin dashboard.
 
-The application includes a responsive React storefront, ten high-resolution catalog products, customer accounts, wishlist and ordering flows, product administration, Supabase PostgreSQL persistence, sales insights, service-health monitoring, manual UPI verification for launch, and a Razorpay integration retained for later growth.
+The application includes a responsive React storefront, ten high-resolution catalog products, customer accounts, wishlist and ordering flows, public order tracking, coupons, product administration, MongoDB Atlas persistence, sales insights, private uploads, manual UPI verification for launch, and a Razorpay integration retained for later growth.
 
 ## Links and contact
 
@@ -19,7 +19,7 @@ The application includes a responsive React storefront, ten high-resolution cata
 | Document | Purpose |
 | --- | --- |
 | [Pending Work and Production Launch Plan](docs/PENDING_WORK_AND_LAUNCH_PLAN.md) | Prioritized launch blockers, baby steps, validation evidence, and final go-live gate |
-| [Account Transfer Guide](docs/ACCOUNT_TRANSFER_GUIDE.md) | Future transfer of GitHub, Vercel, Supabase, Razorpay, domain, secrets, and operations |
+| [Account Transfer Guide](docs/ACCOUNT_TRANSFER_GUIDE.md) | Future transfer of GitHub, Vercel, Atlas, Vercel Blob, Razorpay, domain, secrets, and operations |
 | [Local verification with Skills and REA](docs/LOCAL_VERIFICATION.md) | Repeatable app checks, isolated browser journeys, and built-artifact evidence using the sibling tool checkouts |
 
 ## Current production status
@@ -27,10 +27,10 @@ The application includes a responsive React storefront, ten high-resolution cata
 | Service                           | State          | Notes                                                                    |
 | --------------------------------- | -------------- | ------------------------------------------------------------------------ |
 | Vercel website and API            | Running        | Production deployment is live                                            |
-| Supabase PostgreSQL               | Running        | Mumbai region; migrations applied                                        |
+| MongoDB Atlas                     | Running        | Free production resource connected through Vercel Marketplace             |
 | Product catalog                   | Running        | Ten products with 1254×1254 images                                       |
 | Customer and admin authentication | Running        | Server-managed sessions and role checks                                  |
-| Product image uploads             | Setup required | Connect Vercel Blob for durable admin uploads                            |
+| Product and payment-proof storage | Running        | Private Vercel Blob store in Mumbai                                      |
 | Manual UPI checkout               | Ready in code  | Add the receiving UPI ID/QR in Admin settings before accepting orders     |
 
 The admin dashboard displays these services using green, orange, and red status cards. Orange means configuration or attention is required; red means an error or incomplete live configuration.
@@ -45,7 +45,8 @@ The admin dashboard displays these services using green, orange, and red status 
 - Customer registration, sign-in, password changes and secure sign-out.
 - Wishlist, persistent shopping bag, saved delivery address and order history.
 - Server-calculated prices, shipping and stock validation.
-- Story, snack journal, newsletter signup, policies and official contact links.
+- Public order tracking, FAQ, contact, story, journal, newsletter, policies and official contact links.
+- Server-validated coupons configured from the protected admin dashboard.
 
 ### Owner dashboard
 
@@ -58,7 +59,7 @@ The admin dashboard displays these services using green, orange, and red status 
 - View subscribers and product-level performance.
 - Review 30-day views, units sold, product revenue, conversion indicators and sales trends.
 - Receive cautious price-test, merchandising and restocking suggestions based on real store data.
-- Monitor API, Supabase, image storage and payment status.
+- Monitor API, Atlas, image storage and payment status.
 
 Test orders are excluded from paid revenue and sales recommendations.
 
@@ -68,7 +69,7 @@ Test orders are excluded from paid revenue and sales recommendations.
 | ------------------- | ----------------------------------------------------- |
 | Frontend            | React 19, Vite 7, Lucide icons                        |
 | API                 | Express 5 running as a Vercel Function                |
-| Production database | Supabase PostgreSQL                                   |
+| Production database | MongoDB Atlas                                          |
 | Local database      | Node SQLite                                           |
 | Image uploads       | Vercel Blob integration; bundled images remain static |
 | Payments            | Manual UPI verification now; Razorpay available later |
@@ -149,24 +150,9 @@ Copy [.env.example](.env.example) when configuring another environment.
 
 Production refuses to start with SQLite, a non-HTTPS `SITE_ORIGIN`, or test payments.
 
-## Database and Supabase
+## Database
 
-Production uses the **EatOne** Supabase project in Mumbai:
-
-- Project reference: `qprmatfkdczqiziudfxp`
-- Schema: [supabase/migrations](supabase/migrations)
-- Public Supabase Data API access to application tables is blocked with row-level security.
-- The application connects only through its protected server-side PostgreSQL connection.
-
-Apply future migrations from `eat-one/`:
-
-```powershell
-npx supabase link --project-ref qprmatfkdczqiziudfxp
-npx supabase db push --remote
-npx supabase db advisors --remote --type security
-```
-
-Local development uses `data/eat-one.sqlite` unless `DATABASE_URL` is supplied.
+Production uses MongoDB Atlas through the Vercel Marketplace integration. `MONGODB_URI` is injected into Vercel and must remain server-only. The application creates its required unique and expiry indexes at startup. Local development uses `data/eat-one.sqlite` unless `MONGODB_URI` or `DATABASE_URL` is supplied.
 
 `npm run build` compiles the frontend without connecting to a database. Catalog setup is a separate, explicit `npm run seed:catalog` command, which reads `.env` and targets `DATABASE_URL` when configured or the local SQLite database otherwise. It inserts only missing catalog products in a transaction, preserving existing product IDs, owner edits, prices, stock, visibility and store settings. Review the selected database before seeding; update existing products through the admin dashboard.
 
@@ -243,15 +229,12 @@ The Vercel project uses `eat-one/` as its Root Directory. Required production co
 ```dotenv
 NODE_ENV=production
 SITE_ORIGIN=https://eatone1.vercel.app
-DATABASE_URL=postgresql://...
-DATABASE_SSL=true
-DATABASE_SSL_REJECT_UNAUTHORIZED=false
-DATABASE_POOL_MAX=1
+MONGODB_URI=mongodb+srv://...
 TRUST_PROXY_HOPS=1
 PAYMENTS_MODE=upi_manual
 ```
 
-Add Vercel Blob now for durable product and payment-proof uploads. Add Razorpay variables only when automated payments are activated later. Each push to `main` triggers a production deployment.
+The connected private Vercel Blob store provides durable product and payment-proof uploads. Add Razorpay variables only when automated payments are activated later. Each push to `main` triggers a production deployment.
 
 ## Commands
 
@@ -290,7 +273,6 @@ Before accepting real orders:
 
 Detailed ownership, implementation, and verification steps are maintained in the [Pending Work and Production Launch Plan](docs/PENDING_WORK_AND_LAUNCH_PLAN.md).
 
-- [ ] Connect Vercel Blob and test an admin image upload.
 - [ ] Add the EatOne UPI ID and QR, then complete one controlled payment-verification test.
 - [ ] Add and verify FSSAI, tax and legal business details.
 - [ ] Confirm every label, ingredient, allergen, nutrition and shelf-life value.
@@ -314,7 +296,7 @@ DM Sans and DM Serif Display are self-hosted under the SIL Open Font License.
 - Account-transfer procedure: [docs/ACCOUNT_TRANSFER_GUIDE.md](docs/ACCOUNT_TRANSFER_GUIDE.md)
 - Production code: GitHub `main`
 - Hosting: Vercel project `eatone1`
-- Database: Supabase project `qprmatfkdczqiziudfxp`
+- Database: Vercel Marketplace MongoDB Atlas resource
 - Primary contact: [eatonebusiness@gmail.com](mailto:eatonebusiness@gmail.com)
 
-Keep infrastructure under an EatOne-controlled business email and enable two-factor authentication for GitHub, Vercel, Supabase, Razorpay and the domain registrar.
+Keep infrastructure under an EatOne-controlled business email and enable two-factor authentication for GitHub, Vercel, MongoDB Atlas, Razorpay and the domain registrar.

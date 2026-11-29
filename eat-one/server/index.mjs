@@ -176,6 +176,22 @@ const parseOrder = (o) => ({
   items: JSON.parse(o.items),
   address: JSON.parse(o.address),
 });
+async function expireAbandonedOrders() {
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  return transaction(async (q) => {
+    const rows = await q("SELECT * FROM orders WHERE status='pending'" + (postgres ? " FOR UPDATE" : ""));
+    let expired = 0;
+    for (const order of rows) {
+      if (!['pending', 'rejected'].includes(order.payment_status) || Date.parse(order.created_at) >= cutoff) continue;
+      await q("UPDATE orders SET status='canceled',payment_status='expired' WHERE id=?", [order.id]);
+      let items = [];
+      try { items = JSON.parse(order.items); } catch { items = []; }
+      for (const item of items) await q("UPDATE products SET stock=stock-? WHERE id=?", [-Number(item.quantity || 0), item.id]);
+      expired++;
+    }
+    return expired;
+  });
+}
 app.get("/api/config", async (req, res) => {
   const storeSettings = await settings();
   res.json({
@@ -366,7 +382,8 @@ app.put("/api/address", requireUser, async (req, res) => {
   );
   res.json({ address: a });
 });
-app.get("/api/orders", requireUser, async (req, res) =>
+app.get("/api/orders", requireUser, async (req, res) => {
+  await expireAbandonedOrders();
   res.json({
     orders: (
       await query(
@@ -374,8 +391,8 @@ app.get("/api/orders", requireUser, async (req, res) =>
         [req.user.id],
       )
     ).map(parseOrder),
-  }),
-);
+  });
+});
 async function razorpay(route, body) {
   const key = process.env.RAZORPAY_KEY_ID,
     secret = process.env.RAZORPAY_KEY_SECRET;
@@ -433,6 +450,7 @@ async function markPaid(providerId, payment) {
   });
 }
 app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
+  await expireAbandonedOrders();
   if (
     paymentMode === "disabled" ||
     (paymentMode !== "test" && paymentMode !== "razorpay" && paymentMode !== "upi_manual")
@@ -732,15 +750,16 @@ app.get("/api/admin/products", async (req, res) =>
     ).map(parseProduct),
   }),
 );
-app.get("/api/admin/orders", async (req, res) =>
+app.get("/api/admin/orders", async (req, res) => {
+  await expireAbandonedOrders();
   res.json({
     orders: (
       await query(
         "SELECT o.*,u.email FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC",
       )
     ).map(parseOrder),
-  }),
-);
+  });
+});
 app.get("/api/admin/insights", async (req, res) => {
   const databaseStarted = Date.now();
   const currentStart = Date.now() - 30 * 86400000;

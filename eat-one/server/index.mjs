@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { calculateShipping } from "../src/shipping.js";
 import { fileURLToPath } from "node:url";
-import { query, transaction, initDB, postgres } from "./db.mjs";
+import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
 import {
   auth,
   createSession,
@@ -27,8 +27,8 @@ if (production && paymentMode === "test")
   throw new Error(
     "Test payments are disabled in production. Set PAYMENTS_MODE=upi_manual, razorpay, or disabled.",
   );
-if (production && !postgres)
-  throw new Error("Production requires DATABASE_URL for PostgreSQL.");
+if (production && !postgres && !mongo)
+  throw new Error("Production requires a durable database connection.");
 if (production && !process.env.SITE_ORIGIN?.startsWith("https://"))
   throw new Error("Production requires an HTTPS SITE_ORIGIN.");
 await initDB();
@@ -187,8 +187,10 @@ app.get("/api/config", async (req, res) => {
         !!process.env.RAZORPAY_KEY_SECRET),
     database: production
       ? undefined
-      : postgres
-        ? "PostgreSQL"
+      : mongo
+        ? "MongoDB Atlas"
+        : postgres
+          ? "PostgreSQL"
         : "SQLite (local)",
   });
 });
@@ -826,7 +828,7 @@ app.get("/api/admin/insights", async (req, res) => {
     },
     {
       key: "database",
-      name: "Supabase database",
+      name: mongo ? "MongoDB Atlas database" : "PostgreSQL database",
       status: databaseLatencyMs < 800 ? "green" : "orange",
       detail: `Connected in ${databaseLatencyMs} ms.`,
     },

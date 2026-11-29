@@ -2,6 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  initMongo,
+  mongoQuery,
+  mongoTransaction,
+  closeMongo,
+} from "./mongo-db.mjs";
 const schema = `
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL);
@@ -17,9 +23,12 @@ CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_product_views_product_date ON product_views(product_id,viewed_at);
 `;
-export const postgres = !!process.env.DATABASE_URL;
+export const mongo = !!process.env.MONGODB_URI;
+export const postgres = !mongo && !!process.env.DATABASE_URL;
 let pool, sqlite;
-if (postgres) {
+if (mongo) {
+  // The Vercel Marketplace Atlas integration supplies MONGODB_URI.
+} else if (postgres) {
   const ssl =
     process.env.DATABASE_SSL === "false"
       ? false
@@ -78,11 +87,13 @@ async function exclusive(fn) {
   }
 }
 export async function query(sql, params = []) {
+  if (mongo) return mongoQuery(sql, params);
   return postgres
     ? rawQuery(sql, params)
     : exclusive(() => rawQuery(sql, params));
 }
 export async function transaction(fn) {
+  if (mongo) return mongoTransaction(fn);
   if (postgres) {
     const c = await pool.connect();
     try {
@@ -110,7 +121,8 @@ export async function transaction(fn) {
   });
 }
 export async function initDB() {
-  if (postgres) await pool.query(schema);
+  if (mongo) await initMongo();
+  else if (postgres) await pool.query(schema);
   else sqlite.exec(schema);
   await query(
     "INSERT INTO settings(id,value) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
@@ -142,6 +154,7 @@ export async function initDB() {
   );
 }
 export async function closeDB() {
-  if (pool) await pool.end();
+  if (mongo) await closeMongo();
+  else if (pool) await pool.end();
   else sqlite.close();
 }

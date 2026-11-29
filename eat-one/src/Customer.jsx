@@ -466,7 +466,7 @@ export function OrderCard({ order: o, reload, admin = false }) {
           <p>Payment proof submitted. EatOne will confirm the order after matching it with the UPI account.</p>
           {admin && (
             <div className="form-actions">
-              <a className="outline-button" href={o.provider_order_id} target="_blank" rel="noreferrer">View screenshot</a>
+              <a className="outline-button" href={`/api/admin/orders/${o.id}/payment-proof-file`} target="_blank" rel="noreferrer">View screenshot</a>
               <button className="button" disabled={busy} onClick={async () => { setBusy(true); try { await api("/admin/orders/" + o.id + "/verify-payment", { method: "POST", body: { action: "verify" } }); toast("Payment verified and order confirmed."); reload(); } catch (e) { toast(e.message); } finally { setBusy(false); } }}>Verify against UPI account</button>
               <button className="outline-button" disabled={busy} onClick={async () => { setBusy(true); try { await api("/admin/orders/" + o.id + "/verify-payment", { method: "POST", body: { action: "reject" } }); toast("Payment proof rejected."); reload(); } catch (e) { toast(e.message); } finally { setBusy(false); } }}>Reject</button>
             </div>

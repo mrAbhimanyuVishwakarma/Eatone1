@@ -2,7 +2,8 @@ import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
-import { put } from "@vercel/blob";
+import { get, put } from "@vercel/blob";
+import { Readable } from "node:stream";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -260,6 +261,14 @@ app.get("/api/products", async (req, res) => {
     "SELECT * FROM products WHERE status='live' ORDER BY featured DESC,created_at DESC",
   );
   res.json({ products: rows.map(parseProduct) });
+});
+app.get("/api/media/products/:filename", async (req, res) => {
+  if (!/^[a-f0-9-]+\.(jpg|png|webp)$/.test(req.params.filename))
+    throw fail("Image not found.", 404);
+  const result = await get(`products/${req.params.filename}`, { access: "private" });
+  if (result.statusCode !== 200) return res.status(304).end();
+  res.set({ "Content-Type": result.blob.contentType, "Content-Length": String(result.blob.size), "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
+  Readable.fromWeb(result.stream).pipe(res);
 });
 app.post("/api/products/:id/view", async (req, res) => {
   const [product] = await query(
@@ -571,8 +580,8 @@ app.post(
     const filename = randomUUID() + "." + ext;
     let proofUrl;
     if (process.env.BLOB_READ_WRITE_TOKEN) {
-      const blob = await put("payment-proofs/" + filename, b, { access: "public", addRandomSuffix: false, contentType: req.file.mimetype });
-      proofUrl = blob.url;
+      const blob = await put("payment-proofs/" + filename, b, { access: "private", addRandomSuffix: false, contentType: req.file.mimetype });
+      proofUrl = blob.pathname;
     } else {
       await fs.writeFile(path.join(uploadRoot, filename), b, { flag: "wx" });
       proofUrl = "/uploads/" + filename;
@@ -666,6 +675,15 @@ app.post("/api/subscribe", loginLimit, async (req, res) => {
   res.json({ ok: true });
 });
 app.use("/api/admin", requireUser, requireAdmin);
+app.get("/api/admin/orders/:id/payment-proof-file", async (req, res) => {
+  const [order] = await query("SELECT * FROM orders WHERE id=?", [req.params.id]);
+  if (!order || !order.provider_order_id?.startsWith("payment-proofs/"))
+    throw fail("Payment proof not found.", 404);
+  const result = await get(order.provider_order_id, { access: "private" });
+  if (result.statusCode !== 200) return res.status(304).end();
+  res.set({ "Content-Type": result.blob.contentType, "Content-Length": String(result.blob.size), "Cache-Control": "private, no-store", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff" });
+  Readable.fromWeb(result.stream).pipe(res);
+});
 app.get("/api/admin/products", async (req, res) =>
   res.json({
     products: (
@@ -904,6 +922,7 @@ function productValue(b) {
   if (
     image &&
     !/^\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/.test(image) &&
+    !/^\/api\/media\/products\/[a-f0-9-]+\.(jpg|png|webp)$/.test(image) &&
     !/^\/images\/[a-zA-Z0-9._\/-]+$/.test(image) &&
     !/^https:\/\/[a-zA-Z0-9.-]+\.public\.blob\.vercel-storage\.com\/[a-zA-Z0-9._\/-]+$/.test(
       image,
@@ -1023,11 +1042,11 @@ app.post("/api/admin/upload", upload.single("image"), async (req, res) => {
   const filename = randomUUID() + "." + ext;
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     const blob = await put("products/" + filename, b, {
-      access: "public",
+      access: "private",
       addRandomSuffix: false,
       contentType: req.file.mimetype,
     });
-    return res.json({ url: blob.url });
+    return res.json({ url: "/api/media/" + blob.pathname });
   }
   await fs.writeFile(path.join(uploadRoot, filename), b, { flag: "wx" });
   res.json({ url: "/uploads/" + filename });

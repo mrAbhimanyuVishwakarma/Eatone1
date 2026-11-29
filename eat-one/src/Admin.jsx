@@ -940,7 +940,7 @@ function SettingsForm() {
       {area ? (
         <textarea
           rows={5}
-          value={s[key]}
+          value={s[key] ?? ""}
           onChange={(e) => setS({ ...s, [key]: e.target.value })}
         />
       ) : (
@@ -1011,6 +1011,14 @@ function SettingsForm() {
             </label>
           </div>
           <p className="fine-print">Verify every submitted transaction in the receiving UPI or bank account before accepting an order. Screenshots can be edited.</p>
+        </section>
+        <section className="panel">
+          <h2>Coupon</h2>
+          <div className="form-grid">
+            {field("couponCode", "Active coupon code")}
+            {field("couponPercent", "Discount percentage (1–90)")}
+          </div>
+          <p className="fine-print">Leave the code empty to disable coupons. One coupon can be active at a time.</p>
         </section>
         <section className="panel">
           <h2>Delivery</h2>

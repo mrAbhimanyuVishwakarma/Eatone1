@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { api, money } from "./api";
 import { Admin } from "./Admin";
-import { Account, Checkout, Login } from "./Customer";
+import { Account, Checkout, Login, TrackOrder } from "./Customer";
 import { Home, Story, Journal, Newsletter } from "./Home";
 export const Context = createContext();
 export const useStore = () => useContext(Context);
@@ -233,6 +233,12 @@ export default function App() {
           </div>
           <Link to="/our-story">Our story</Link>
           <Link to="/journal">The snack journal</Link>
+          <Link
+            className={pathname === "/account/orders" ? "active" : ""}
+            to="/track-order"
+          >
+            Track order
+          </Link>
         </nav>
         <div className="header-actions">
           <Link to="/shop?search=1" aria-label="Search snacks">
@@ -269,6 +275,7 @@ export default function App() {
             ["Shop all", "/shop"],
             ["Our story", "/our-story"],
             ["The snack journal", "/journal"],
+            ["Track order", "/track-order"],
             ["Your account", user ? "/account" : "/login"],
             ["Wishlist", "/wishlist"],
             ...(user?.role === "admin" ? [["Admin dashboard", "/admin"]] : []),
@@ -305,6 +312,8 @@ export default function App() {
           <Login />
         ) : pathname === "/checkout" ? (
           <Checkout />
+        ) : pathname === "/track-order" ? (
+          <TrackOrder />
         ) : pathname.startsWith("/account") ? (
           <Account />
         ) : pathname.startsWith("/admin") ? (
@@ -855,7 +864,7 @@ function Footer() {
         </div>
         <div>
           <h3>A little help</h3>
-          <Link to="/account/orders">Track your order</Link>
+          <Link to="/track-order">Track your order</Link>
           <Link to="/policies/shipping">Shipping & delivery</Link>
           <Link to="/policies/refunds">Returns & refunds</Link>
           <Link to="/account">My account</Link>

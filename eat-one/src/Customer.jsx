@@ -202,7 +202,7 @@ export function AddressFields({ address, setAddress }) {
         ["name", "Full name", "name"],
         ["phone", "Mobile number", "tel"],
         ["line1", "Street address", "address-line1"],
-        ["line2", "Apartment / landmark (optional)", "address-line2"],
+        ["line2", "Apartment / landmark", "address-line2"],
         ["city", "City", "address-level2"],
         ["state", "State", "address-level1"],
         ["pincode", "PIN code", "postal-code"],
@@ -217,7 +217,7 @@ export function AddressFields({ address, setAddress }) {
             value={address[key]}
             onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
             autoComplete={auto}
-            required={key !== "line2"}
+            required
             pattern={
               key === "pincode"
                 ? "[1-9][0-9]{5}"
@@ -302,7 +302,7 @@ export function Account() {
         ) : tab === "orders" ? (
           <>
             <span className="eyebrow">FROM OUR KITCHEN TO YOU</span>
-            <h1>Your orders.</h1>
+            <h1>Track your orders.</h1>
             {orders.length ? (
               orders.map((o) => (
                 <OrderCard key={o.id} order={o} reload={load} />
@@ -429,6 +429,31 @@ export function Account() {
       </div>
     </section>
   );
+}
+export function TrackOrder() {
+  const [order, setOrder] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const steps = ["confirmed", "packing", "shipped", "delivered"];
+  return <section className="section policy track-order-page">
+    <span className="eyebrow">FROM OUR KITCHEN TO YOU</span>
+    <h1>Track your order.</h1>
+    <p>Enter the order ID from your confirmation and the delivery mobile number.</p>
+    <form className="panel form-grid" onSubmit={async (e) => {
+      e.preventDefault(); setBusy(true); setError(""); setOrder(null);
+      try { setOrder((await api("/track-order", { method: "POST", body: Object.fromEntries(new FormData(e.currentTarget)) })).order); }
+      catch (e) { setError(e.message); } finally { setBusy(false); }
+    }}>
+      <label>Order ID<input name="orderId" required minLength={5} maxLength={30} placeholder="EO-12345678" /></label>
+      <label>Mobile number<input name="phone" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit mobile number" /></label>
+      <button className="button" disabled={busy}>{busy ? "Checking…" : "Track order"}<Package size={17}/></button>
+    </form>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {order && <article className="order-card">
+      <div className="order-heading"><div><strong>{order.id}</strong><small>{new Date(order.created_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</small></div><span className={`status ${order.status}`}>{order.status}</span><strong>{money(order.total)}</strong></div>
+      <div className="order-progress">{steps.map((step, index) => <div className={steps.indexOf(order.status) >= index ? "done" : ""} key={step}><span>{steps.indexOf(order.status) >= index ? <Check size={12}/> : index + 1}</span>{step}</div>)}</div>
+      {order.tracking && <p><strong>Courier tracking:</strong> {order.tracking}</p>}
+      <div className="order-items">{order.items.map((item) => <div key={item.id}><img src={item.image} alt=""/><span>{item.name}<small>{item.quantity} × {item.weight}</small></span><strong>{money(item.quantity * item.price)}</strong></div>)}</div>
+    </article>}
+  </section>;
 }
 export function OrderCard({ order: o, reload, admin = false }) {
   const { toast } = useStore();
@@ -619,7 +644,10 @@ export function Checkout() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [complete, setComplete] = useState(null),
-    [accepted, setAccepted] = useState(false);
+    [accepted, setAccepted] = useState(false),
+    [couponInput, setCouponInput] = useState(""),
+    [coupon, setCoupon] = useState(null),
+    [couponMessage, setCouponMessage] = useState("");
   const key = useRef(crypto.randomUUID());
   const cartFingerprint = JSON.stringify(cart);
   useEffect(() => {
@@ -698,7 +726,7 @@ export function Checkout() {
       if (config.paymentMode === "razorpay") await loadRazorpay();
       const d = await api("/checkout", {
         method: "POST",
-        body: { items: cart, address, idempotencyKey: key.current },
+        body: { items: cart, address, idempotencyKey: key.current, couponCode: coupon?.code || "" },
       });
       await api("/address", { method: "PUT", body: address }).catch(() => {});
       if (
@@ -845,9 +873,23 @@ export function Checkout() {
             <span>Shipping</span>
             <span>{shipping ? money(shipping) : "Calculated from address"}</span>
           </div>
+          <div className="coupon-box">
+            <label>Coupon code
+              <span className="coupon-entry">
+                <input value={couponInput} onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCoupon(null); setCouponMessage(""); }} maxLength={40} placeholder="Enter coupon" />
+                <button type="button" className="outline-button" onClick={async () => {
+                  setCouponMessage("");
+                  try { const result = await api("/coupons/validate", { method: "POST", body: { code: couponInput } }); setCoupon(result); setCouponMessage(`${result.percent}% discount applied.`); }
+                  catch (e) { setCoupon(null); setCouponMessage(e.message); }
+                }}>Apply</button>
+              </span>
+            </label>
+            {couponMessage && <p className={coupon ? "coupon-success" : "form-error"}>{couponMessage}</p>}
+          </div>
+          {coupon && <div className="summary-line"><span>Coupon ({coupon.code})</span><span>−{money(Math.floor(subtotal * coupon.percent / 100))}</span></div>}
           <div className="summary-line total">
             <strong>Total</strong>
-            <strong>{money(subtotal + shipping)}</strong>
+            <strong>{money(subtotal - (coupon ? Math.floor(subtotal * coupon.percent / 100) : 0) + shipping)}</strong>
           </div>
           <p className="fine-print">Inclusive of applicable taxes.</p>
           <span className="safe-note">

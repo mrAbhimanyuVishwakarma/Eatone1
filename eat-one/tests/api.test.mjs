@@ -169,7 +169,7 @@ test("accounts, authorization, publication, inventory, checkout and order owners
     name: "Snack Friend",
     phone: "9876543210",
     line1: "123 Test Street",
-    line2: "",
+    line2: "Apartment 1",
     city: "Bangalore",
     state: "Karnataka",
     pincode: "560001",

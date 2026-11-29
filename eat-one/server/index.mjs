@@ -172,6 +172,7 @@ const parseOrder = (o) => ({
   ...o,
   total: Number(o.total),
   shipping: Number(o.shipping),
+  discount: Number(o.discount || 0),
   items: JSON.parse(o.items),
   address: JSON.parse(o.address),
 });
@@ -196,6 +197,30 @@ app.get("/api/config", async (req, res) => {
   });
 });
 app.get("/api/auth/me", (req, res) => res.json({ user: req.user || null }));
+app.post("/api/track-order", loginLimit, async (req, res) => {
+  const id = str(req.body.orderId, "Order ID", 5, 30).toUpperCase();
+  const phone = str(req.body.phone, "Phone", 10, 15);
+  if (!/^[6-9]\d{9}$/.test(phone)) throw fail("Enter a valid 10-digit Indian mobile number.");
+  const [row] = await query("SELECT * FROM orders WHERE id=?", [id]);
+  if (!row) throw fail("No order matched those details.", 404);
+  const order = parseOrder(row);
+  if (order.address.phone !== phone) throw fail("No order matched those details.", 404);
+  delete order.address;
+  delete order.user_id;
+  delete order.payment_id;
+  delete order.provider_order_id;
+  delete order.idempotency_key;
+  res.json({ order });
+});
+app.post("/api/coupons/validate", loginLimit, async (req, res) => {
+  const code = str(req.body.code, "Coupon code", 2, 40).toUpperCase();
+  const store = await settings();
+  const active = String(store.couponCode || "").trim().toUpperCase();
+  const percent = Number(store.couponPercent || 0);
+  if (!active || code !== active || !Number.isInteger(percent) || percent < 1 || percent > 90)
+    throw fail("That coupon is not active.", 404);
+  res.json({ code: active, percent });
+});
 app.post("/api/auth/register", loginLimit, async (req, res) => {
   const email = emailValue(req.body.email);
   const name = str(req.body.name, "Name", 2, 80);
@@ -316,7 +341,7 @@ function addressValue(a) {
     name: str(a.name, "Full name", 2, 80),
     phone: str(a.phone, "Phone", 10, 15),
     line1: str(a.line1, "Address", 5, 200),
-    line2: typeof a.line2 === "string" ? a.line2.slice(0, 200) : "",
+    line2: str(a.line2, "Apartment / landmark", 2, 200),
     city: str(a.city, "City", 2, 80),
     state: str(a.state, "State", 2, 80),
     pincode: str(a.pincode, "PIN code", 6, 6),
@@ -484,6 +509,18 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
     } catch (error) {
       throw fail(error.message);
     }
+    let couponCode = "";
+    let discount = 0;
+    if (req.body.couponCode) {
+      const requested = str(req.body.couponCode, "Coupon code", 2, 40).toUpperCase();
+      const store = await settings();
+      const active = String(store.couponCode || "").trim().toUpperCase();
+      const percent = Number(store.couponPercent || 0);
+      if (!active || requested !== active || !Number.isInteger(percent) || percent < 1 || percent > 90)
+        throw fail("That coupon is not active.", 409);
+      couponCode = active;
+      discount = Math.floor((subtotal * percent) / 100);
+    }
     const id = "EO-" + randomUUID().slice(0, 8).toUpperCase();
     for (const item of items)
       await q("UPDATE products SET stock=stock-? WHERE id=?", [
@@ -495,8 +532,10 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
       user_id: req.user.id,
       items: JSON.stringify(items),
       address: JSON.stringify(address),
-      total: subtotal + shipping,
+      total: subtotal - discount + shipping,
       shipping,
+      coupon_code: couponCode,
+      discount,
       status: paymentMode === "test" ? "confirmed" : "pending",
       payment_status: paymentMode === "test" ? "test_paid" : "pending",
       payment_mode: paymentMode,
@@ -507,7 +546,7 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
       created_at: now(),
     };
     await q(
-      "INSERT INTO orders(id,user_id,items,address,total,shipping,status,payment_status,payment_mode,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO orders(id,user_id,items,address,total,shipping,coupon_code,discount,status,payment_status,payment_mode,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [
         id,
         req.user.id,
@@ -515,6 +554,8 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
         o.address,
         o.total,
         shipping,
+        couponCode,
+        discount,
         o.status,
         o.payment_status,
         paymentMode,
@@ -1120,6 +1161,8 @@ app.put("/api/admin/settings", async (req, res) => {
     "refundPolicy",
     "privacyPolicy",
     "terms",
+    "couponCode",
+    "couponPercent",
   ])
     if (k in b) old[k] = str(b[k], k, 0, 5000);
   if ("whatsapp" in b) {

@@ -10,7 +10,8 @@ Use an EatOne-controlled business email for the destination accounts. Do not sen
 | -------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
 | GitHub               | Source code and history                                | Transfer the repository to the new user or organization         |
 | Vercel               | Website deployments and domains                        | Transfer the project to the destination Vercel team             |
-| Supabase             | Database, authentication, storage and server functions | Transfer the project to the destination Supabase organization   |
+| MongoDB Atlas        | Production application database                         | Transfer the Atlas project or Vercel Marketplace resource       |
+| Vercel Blob          | Private product and payment-proof files                  | Reconnect the private store to the destination Vercel project   |
 | Razorpay             | Payments, settlements and merchant KYC                 | Change team access; contact Razorpay if the legal owner changes |
 | Domain registrar/DNS | Public domain and DNS records                          | Transfer the domain or change the registrant and account access |
 
@@ -19,7 +20,7 @@ Use an EatOne-controlled business email for the destination accounts. Do not sen
 1. Schedule the transfer during a quiet sales period.
 2. Create the destination business accounts and enable two-factor authentication.
 3. Add at least two trusted business owners where the service supports teams.
-4. Record the current GitHub repository, Vercel project, Supabase project, Razorpay account and domain registrar.
+4. Record the current GitHub repository, Vercel project, Atlas resource, Blob store, Razorpay account and domain registrar.
 5. Export a current database backup and save it in encrypted business storage.
 6. Download or verify a backup of product images and other uploaded files.
 7. Save a list of environment-variable **names only**. Never put their values in this document or Git.
@@ -31,7 +32,7 @@ Use an EatOne-controlled business email for the destination accounts. Do not sen
 Transfer in this order so the live site remains connected while ownership changes:
 
 1. GitHub repository
-2. Supabase project
+2. MongoDB Atlas resource and private Vercel Blob store
 3. Vercel project and domain
 4. Razorpay access and merchant details
 5. Domain registrar ownership, if it is separate from Vercel
@@ -59,19 +60,17 @@ Current repository: `mrAbhimanyuVishwakarma/Eatone1`
 
 Do not delete or recreate a repository at the old GitHub address immediately; doing so can break GitHub's redirect to the transferred repository.
 
-## 2. Transfer Supabase
+## 2. Transfer MongoDB Atlas and Vercel Blob
 
-1. Invite the destination account to the destination Supabase organization.
+1. Invite the destination account to the MongoDB Atlas project and destination Vercel team.
 2. The current organization owner opens **Project Settings → General → Transfer project**.
 3. Select the destination organization and review its plan and free-project allowance.
-4. Remove or temporarily disconnect anything Supabase identifies as blocking the transfer, such as a GitHub integration, project-scoped role, or log drain.
+4. Reconnect the Atlas and private Blob resources to the destination Vercel project and verify its generated environment variables.
 5. Start the transfer and wait for the project to become healthy in the destination organization.
 6. Verify that the project reference, API URL, database, Auth users, Storage buckets, policies, Edge Functions and Realtime configuration are intact.
 7. If any URL or credential changed, update the corresponding Vercel environment variables.
 
-A direct Supabase project transfer does not change the project's region. Moving to another region requires a database/storage migration instead of an organization transfer.
-
-If a direct transfer is unavailable, create a new Supabase project, restore the PostgreSQL backup, copy Storage objects, recreate Auth/provider settings and policies, deploy functions, update environment variables, and test before changing production traffic.
+If a direct transfer is unavailable, create a new Atlas deployment, export and restore every collection and index, copy Blob objects to a destination private store, update environment variables, and test before changing production traffic.
 
 ## 3. Transfer Vercel
 
@@ -111,7 +110,7 @@ Razorpay is connected to the merchant's legal entity, KYC documents and settleme
 
 After the new owner confirms access, rotate all sensitive credentials:
 
-- Supabase service-role/database credentials, when applicable
+- MongoDB Atlas connection credentials and Vercel Blob store access, when applicable
 - Razorpay API keys and webhook secret
 - Admin account passwords and recovery codes
 - Email provider credentials
@@ -130,7 +129,7 @@ Update Vercel first, deploy, and verify the application before revoking the old 
 - [ ] Admin login works and unauthorized customers cannot access admin features.
 - [ ] Admin can create, edit, publish, archive and delete a test product.
 - [ ] Product images upload and display correctly.
-- [ ] Products, stock and prices persist in Supabase.
+- [ ] Products, stock and prices persist in MongoDB Atlas.
 - [ ] Wishlist, cart and order history work.
 - [ ] A controlled Razorpay payment succeeds and its webhook updates the order.
 - [ ] A test refund can be initiated by the authorized owner.
@@ -154,7 +153,7 @@ If a transfer causes an outage:
 
 - [GitHub: Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)
 - [Vercel: Transferring a project](https://vercel.com/docs/projects/transferring-projects)
-- [Supabase: Project transfers](https://supabase.com/docs/guides/platform/project-transfer)
+- [MongoDB Atlas: Transfer a project](https://www.mongodb.com/docs/atlas/tutorial/transfer-project/)
 - [Razorpay documentation](https://razorpay.com/docs/)
 
 Last reviewed: 2 November 2026

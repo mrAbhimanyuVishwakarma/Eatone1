@@ -18,7 +18,6 @@ The application includes a responsive React storefront, ten high-resolution cata
 
 | Document | Purpose |
 | --- | --- |
-| [Pending Work and Production Launch Plan](docs/PENDING_WORK_AND_LAUNCH_PLAN.md) | Prioritized launch blockers, baby steps, validation evidence, and final go-live gate |
 | [Account Transfer Guide](docs/ACCOUNT_TRANSFER_GUIDE.md) | Future transfer of GitHub, Vercel, Atlas, Vercel Blob, Razorpay, domain, secrets, and operations |
 | [Local verification with Skills and REA](docs/LOCAL_VERIFICATION.md) | Repeatable app checks, isolated browser journeys, and built-artifact evidence using the sibling tool checkouts |
 
@@ -270,8 +269,6 @@ Browser tests use Playwright Core and an installed Chrome, Edge or Chromium. Set
 ## Launch checklist
 
 Before accepting real orders:
-
-Detailed ownership, implementation, and verification steps are maintained in the [Pending Work and Production Launch Plan](docs/PENDING_WORK_AND_LAUNCH_PLAN.md).
 
 - [ ] Add the EatOne UPI ID and QR, then complete one controlled payment-verification test.
 - [ ] Add and verify FSSAI, tax and legal business details.

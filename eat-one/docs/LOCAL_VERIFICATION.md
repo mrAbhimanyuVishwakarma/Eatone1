@@ -82,7 +82,7 @@ npm.cmd run seed:catalog
 
 This command reads `.env` and uses the selected `DATABASE_URL` or local SQLite database. Review that selection before running it. All missing products are inserted in one transaction. Existing products and store settings are preserved, including sold-out stock, edited prices and archived products. Edit existing catalog entries through the owner dashboard.
 
-External production configuration and owner approvals remain tracked in [the launch plan](PENDING_WORK_AND_LAUNCH_PLAN.md). Passing local checks does not complete those launch tasks.
+Passing local checks does not replace verification against the deployed production API, database, storage, and payment configuration.
 
 ## Application validation recorded on 4 November 2026
 

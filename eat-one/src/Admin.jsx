@@ -96,7 +96,7 @@ export function Admin() {
     return (
       <Empty
         icon={AlertCircle}
-        title="This corner is for the eat.one1 team"
+        title="This corner is for the EatOne team"
         description="Your customer account does not have admin access."
         action="My account"
         to="/account"
@@ -114,7 +114,7 @@ export function Admin() {
     <section className="admin-layout">
       <aside className="admin-sidebar">
         <span className="eyebrow">BEHIND THE GOODNESS</span>
-        <h2>eat.one1 studio.</h2>
+        <h2>EatOne studio.</h2>
         <p>A little care for your store.</p>
         {[
           [LayoutDashboard, "overview", "Overview"],
@@ -266,7 +266,7 @@ export function Admin() {
               <h2>Before your first real order</h2>
               <p>
                 Complete business details and delivery policies, connect your
-                payment account, and test your full checkout.
+                UPI details, and test your full checkout and verification flow.
               </p>
               <div>
                 <span>
@@ -433,8 +433,8 @@ export function Admin() {
             <h1>Orders.</h1>
             <p>
               {orders.length} orders ·{" "}
-              {orders.filter((o) => o.payment_status === "pending").length}{" "}
-              awaiting payment
+              {orders.filter((o) => o.payment_status === "awaiting_verification").length}{" "}
+              awaiting payment verification
             </p>
             {orders.length ? (
               orders.map((o) => (
@@ -932,7 +932,8 @@ function SettingsForm() {
   const { config, reload, toast } = useStore();
   const [s, setS] = useState({ ...config.settings }),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [upiUploading, setUpiUploading] = useState(false);
   const field = (key, label, area = false) => (
     <label className={area ? "full" : ""}>
       {label}
@@ -945,7 +946,7 @@ function SettingsForm() {
       ) : (
         <input
           type={
-            ["shippingFee", "freeShippingAt"].includes(key) ? "number" : "text"
+            "text"
           }
           value={s[key]}
           onChange={(e) => setS({ ...s, [key]: e.target.value })}
@@ -988,10 +989,32 @@ function SettingsForm() {
           </div>
         </section>
         <section className="panel">
+          <h2>UPI payment</h2>
+          <div className="form-grid">
+            {field("upiPayeeName", "UPI payee name")}
+            {field("upiId", "UPI ID")}
+            {field("upiQrImage", "UPI QR image URL")}
+            <label>
+              Upload UPI QR image
+              <input type="file" accept="image/jpeg,image/png,image/webp" disabled={upiUploading} onChange={async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                setUpiUploading(true);
+                try {
+                  const body = new FormData();
+                  body.append("image", file);
+                  const result = await api("/admin/upload", { method: "POST", body });
+                  setS((current) => ({ ...current, upiQrImage: result.url }));
+                  toast("UPI QR image uploaded. Save settings to publish it.");
+                } catch (e) { setError(e.message); } finally { setUpiUploading(false); }
+              }} />
+            </label>
+          </div>
+          <p className="fine-print">Verify every submitted transaction in the receiving UPI or bank account before accepting an order. Screenshots can be edited.</p>
+        </section>
+        <section className="panel">
           <h2>Delivery</h2>
           <div className="form-grid">
-            {field("shippingFee", "Flat shipping fee (₹)")}
-            {field("freeShippingAt", "Free shipping above (₹)")}
             {field("shippingPolicy", "Shipping policy", true)}
             {field("refundPolicy", "Returns & refunds policy", true)}
           </div>

@@ -16,6 +16,7 @@ import {
 import { useStore, Link, Empty } from "./App";
 import { api, money } from "./api";
 import ResumePayment, { paymentScript as loadRazorpay } from "./ResumePayment";
+import { calculateShipping } from "./shipping";
 const navigate = (to) => {
   history.pushState({}, "", to);
   dispatchEvent(new PopStateEvent("popstate"));
@@ -89,7 +90,7 @@ export function Login({ admin = false }) {
       >
         <span className="eyebrow">
           {admin
-            ? "eat.one1 ADMIN"
+            ? "EATONE ADMIN"
             : register
               ? "JOIN THE SNACK CIRCLE"
               : "WELCOME BACK"}
@@ -455,7 +456,23 @@ export function OrderCard({ order: o, reload, admin = false }) {
           TEST ORDER — no money was charged. Do not dispatch.
         </p>
       )}
-      {o.payment_status === "pending" ? (
+      {o.payment_mode === "upi_manual" && ["pending", "rejected"].includes(o.payment_status) ? (
+        <div className="payment-pending">
+          <p>{o.payment_status === "rejected" ? "The payment details did not match. Please submit the correct UPI transaction details." : "Pay by UPI and submit the transaction ID and screenshot for verification."}</p>
+          {!admin && <UpiPaymentProof order={o} reload={reload} />}
+        </div>
+      ) : o.payment_status === "awaiting_verification" ? (
+        <div className="payment-pending">
+          <p>Payment proof submitted. EatOne will confirm the order after matching it with the UPI account.</p>
+          {admin && (
+            <div className="form-actions">
+              <a className="outline-button" href={o.provider_order_id} target="_blank" rel="noreferrer">View screenshot</a>
+              <button className="button" disabled={busy} onClick={async () => { setBusy(true); try { await api("/admin/orders/" + o.id + "/verify-payment", { method: "POST", body: { action: "verify" } }); toast("Payment verified and order confirmed."); reload(); } catch (e) { toast(e.message); } finally { setBusy(false); } }}>Verify against UPI account</button>
+              <button className="outline-button" disabled={busy} onClick={async () => { setBusy(true); try { await api("/admin/orders/" + o.id + "/verify-payment", { method: "POST", body: { action: "reject" } }); toast("Payment proof rejected."); reload(); } catch (e) { toast(e.message); } finally { setBusy(false); } }}>Reject</button>
+            </div>
+          )}
+        </div>
+      ) : o.payment_status === "pending" ? (
         <div className="payment-pending">
           <p>Payment pending. Your items are reserved.</p>
           {!admin && <ResumePayment order={o} reload={reload} />}
@@ -516,9 +533,10 @@ export function OrderCard({ order: o, reload, admin = false }) {
         <p>
           Shipping: {money(o.shipping)} · Payment: {o.payment_status}
         </p>
+        {o.payment_mode === "upi_manual" && o.payment_id && <p>UPI transaction ID: {o.payment_id}</p>}
         {o.tracking && <p>Tracking: {o.tracking}</p>}
       </details>
-      {admin && o.payment_status !== "pending" && (
+      {admin && ["paid", "test_paid"].includes(o.payment_status) && (
         <form
           className="order-admin"
           onSubmit={async (e) => {
@@ -563,6 +581,38 @@ export function OrderCard({ order: o, reload, admin = false }) {
     </article>
   );
 }
+function UpiPaymentProof({ order, reload, onSubmitted }) {
+  const { config, toast } = useStore();
+  const [reference, setReference] = useState("");
+  const [image, setImage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const settings = config?.settings || {};
+  return (
+    <form className="panel payment-proof" onSubmit={async (e) => {
+      e.preventDefault();
+      setBusy(true);
+      try {
+        const body = new FormData();
+        body.append("reference", reference);
+        body.append("image", image);
+        const result = await api("/orders/" + order.id + "/payment-proof", { method: "POST", body });
+        toast("Payment proof submitted for verification.");
+        onSubmitted?.(result.order);
+        await reload?.();
+      } catch (e) { toast(e.message); } finally { setBusy(false); }
+    }}>
+      <h2>Pay securely with UPI</h2>
+      <p>Pay exactly <strong>{money(order.total)}</strong> to <strong>{settings.upiPayeeName || "EatOne"}</strong>.</p>
+      {settings.upiQrImage && <img className="upi-qr" src={settings.upiQrImage} alt="EatOne UPI payment QR code" />}
+      {settings.upiId && <p>UPI ID: <strong>{settings.upiId}</strong></p>}
+      {!settings.upiQrImage && !settings.upiId && <p className="form-error">UPI details have not been added by the store yet. Please contact EatOne before paying.</p>}
+      <label>UPI transaction / reference ID<input value={reference} onChange={(e) => setReference(e.target.value)} minLength={6} maxLength={100} required /></label>
+      <label>Payment screenshot<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setImage(e.target.files[0])} required /></label>
+      <p className="fine-print">Submission does not confirm payment. EatOne will match the amount and transaction ID in the UPI account before accepting the order.</p>
+      <button className="button" disabled={busy || (!settings.upiQrImage && !settings.upiId)}>{busy ? "Submitting…" : "Submit payment proof"}</button>
+    </form>
+  );
+}
 export function Checkout() {
   const { user, cart, setCart, products, config, reload, toast } = useStore();
   const [address, setAddress] = useState(blankAddress),
@@ -590,11 +640,13 @@ export function Checkout() {
         <span className="success-circle">
           <Check size={40} />
         </span>
-        <span className="eyebrow">A LITTLE HAPPY IS ON ITS WAY</span>
+        <span className="eyebrow">{complete.payment_mode === "upi_manual" ? "COMPLETE YOUR UPI PAYMENT" : "A LITTLE HAPPY IS ON ITS WAY"}</span>
         <h1>
-          {complete.payment_mode === "test"
-            ? "Your test order is placed."
-            : "Thank you, snack friend."}
+          {complete.payment_mode === "upi_manual"
+            ? complete.payment_status === "awaiting_verification" ? "Payment submitted for verification." : "Your order is awaiting payment."
+            : complete.payment_mode === "test"
+              ? "Your test order is placed."
+              : "Thank you, snack friend."}
         </h1>
         <p>
           Order <strong>{complete.id}</strong> · {money(complete.total)}
@@ -605,6 +657,7 @@ export function Checkout() {
             dispatched.
           </p>
         )}
+        {complete.payment_mode === "upi_manual" && complete.payment_status !== "awaiting_verification" && <UpiPaymentProof order={complete} reload={reload} onSubmitted={setComplete} />}
         <Link className="button" to="/account/orders">
           View your order <ArrowUpRight size={17} />
         </Link>
@@ -623,10 +676,16 @@ export function Checkout() {
   }));
   const invalid = rows.some((i) => !i.p || i.p.stock < i.quantity);
   const subtotal = rows.reduce((a, i) => a + (i.p?.price || 0) * i.quantity, 0);
-  const shipping =
-    subtotal >= (config?.settings.freeShippingAt || 799) * 100
-      ? 0
-      : (config?.settings.shippingFee || 0) * 100;
+  let shipping = 0;
+  let shippingError = "";
+  try {
+    shipping = calculateShipping(
+      rows.filter((item) => item.p).map((item) => ({ ...item, ...item.p })),
+      address,
+    ).fee;
+  } catch (e) {
+    shippingError = e.message;
+  }
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
@@ -644,7 +703,8 @@ export function Checkout() {
       await api("/address", { method: "PUT", body: address }).catch(() => {});
       if (
         d.order.payment_status === "test_paid" ||
-        d.order.payment_status === "paid"
+        d.order.payment_status === "paid" ||
+        d.order.payment_mode === "upi_manual"
       ) {
         setComplete(d.order);
         setCart([]);
@@ -656,7 +716,7 @@ export function Checkout() {
         key: d.keyId,
         amount: d.order.total,
         currency: "INR",
-        name: "eat.one1",
+        name: "EatOne",
         description: "A little snack joy · " + d.order.id,
         order_id: d.order.provider_order_id,
         prefill: {
@@ -739,17 +799,18 @@ export function Checkout() {
           )}
           <button
             className="button"
-            disabled={busy || invalid || !config?.paymentReady}
+            disabled={busy || invalid || !!shippingError || !config?.paymentReady}
           >
             {busy
               ? "Opening your checkout…"
               : config?.paymentMode === "test"
                 ? "Place test order"
                 : config?.paymentReady
-                  ? "Continue to secure payment"
+                  ? config?.paymentMode === "upi_manual" ? "Place order & pay by UPI" : "Continue to secure payment"
                   : "Checkout opens soon"}
             <LockKeyhole size={17} />
           </button>
+          {shippingError && <p role="alert" className="form-error">{shippingError}</p>}
           <p className="fine-print">
             {config?.paymentMode === "test"
               ? "Test mode is for local development only."
@@ -782,7 +843,7 @@ export function Checkout() {
           </div>
           <div className="summary-line">
             <span>Shipping</span>
-            <span>{shipping ? money(shipping) : "On us!"}</span>
+            <span>{shipping ? money(shipping) : "Calculated from address"}</span>
           </div>
           <div className="summary-line total">
             <strong>Total</strong>

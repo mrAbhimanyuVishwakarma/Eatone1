@@ -149,10 +149,10 @@ export default function App() {
   }, [notice]);
   useEffect(() => {
     document.title = route.startsWith("/admin")
-      ? "Admin · eat.one1"
+      ? "Admin · EatOne"
       : route.startsWith("/shop")
-        ? "Shop our snacks · eat.one1"
-        : "eat.one1 — A little crunch. A lot of joy.";
+        ? "Shop our snacks · EatOne"
+        : "EatOne — A little crunch. A lot of joy.";
   }, [route]);
   function add(p) {
     setCart((c) => {
@@ -210,7 +210,7 @@ export default function App() {
         </span>
       </div>
       <header>
-        <Link to="/" className="logo" aria-label="eat.one1 home">
+        <Link to="/" className="logo" aria-label="EatOne home">
           eat.<span>one1</span>
           <i>good food. good mood.</i>
         </Link>
@@ -409,7 +409,7 @@ function Shop() {
   return (
     <>
       <section className="page-banner">
-        <span className="eyebrow">THE eat.one1 PANTRY</span>
+        <span className="eyebrow">THE EATONE PANTRY</span>
         <h1>
           Find your happy <em>snack.</em>
         </h1>
@@ -481,9 +481,9 @@ function Shop() {
             description={
               products.length
                 ? "Try another category or search to find your happy snack."
-                : "The first fresh batch is on its way. Follow @eat.one1 for a peek behind the scenes."
+                : "The first fresh batch is on its way. Follow EatOne for a peek behind the scenes."
             }
-            action="Meet eat.one1"
+            action="Meet EatOne"
             to="/our-story"
           />
         )}
@@ -596,7 +596,7 @@ function Product({ slug }) {
                   </dl>
                 ) : (
                   <p>
-                    Nutrition information will be added by the eat.one1 team.
+                    Nutrition information will be added by the EatOne team.
                   </p>
                 )}
                 <small>See the pack for the latest information.</small>
@@ -664,7 +664,6 @@ function Cart({ close }) {
     p: products.find((p) => p.id === i.id),
   }));
   const subtotal = rows.reduce((a, i) => a + (i.p?.price || 0) * i.quantity, 0);
-  const threshold = (config?.settings.freeShippingAt || 799) * 100;
   useEffect(() => {
     const handler = (e) => {
       if (e.key === "Escape") close();
@@ -702,11 +701,8 @@ function Cart({ close }) {
         ) : (
           <>
             <p className="shipping-progress">
-              {subtotal >= threshold
-                ? "A little extra joy: free shipping!"
-                : `${money(threshold - subtotal)} away from free shipping`}
+              Shipping is calculated from packed weight and delivery location at checkout.
             </p>
-            <progress value={Math.min(subtotal, threshold)} max={threshold} />
             <div className="cart-items">
               {rows.map((i) => (
                 <div className="cart-item" key={i.id}>
@@ -804,7 +800,7 @@ function Policy({ kind }) {
       <h1>{item[0]}</h1>
       <p>{config?.settings[item[1]]}</p>
       <h2>Need a hand?</h2>
-      <p>Contact the eat.one1 team with your order number.</p>
+      <p>Contact the EatOne team with your order number.</p>
       <a
         className="button"
         href={"https://wa.me/" + config?.settings.whatsapp}
@@ -835,7 +831,7 @@ function Footer() {
           <div className="footer-social">
             <a
               href={s?.instagram || "https://www.instagram.com/eat.one1/"}
-              aria-label="eat.one1 on Instagram"
+              aria-label="EatOne on Instagram"
               target="_blank"
               rel="noreferrer"
             >
@@ -881,13 +877,13 @@ function Footer() {
               {s.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
             </a>
           )}
-          <p>Follow along @eat.one1</p>
+          <p>Follow along with EatOne</p>
           {s?.fssai && <p>FSSAI: {s.fssai}</p>}
         </div>
       </div>
       <div className="footer-bottom">
         <span>
-          © {new Date().getFullYear()} eat.one1. Made with a little extra love.
+          © {new Date().getFullYear()} EatOne. Made with a little extra love.
         </span>
         <div>
           <Link to="/policies/privacy">Privacy</Link>

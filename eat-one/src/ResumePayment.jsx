@@ -36,7 +36,7 @@ export default function ResumePayment({ order, reload }) {
             order_id: d.order.provider_order_id,
             amount: d.order.total,
             currency: "INR",
-            name: "eat.one1",
+            name: "EatOne",
             description: d.order.id,
             prefill: {
               name: d.order.address.name,

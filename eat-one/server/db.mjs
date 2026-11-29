@@ -119,21 +119,22 @@ export async function initDB() {
       JSON.stringify({
         announcement:
           "Little bites. Thoughtful ingredients. Made with love in Bangalore.",
-        shippingFee: 69,
-        freeShippingAt: 799,
+        upiId: "",
+        upiPayeeName: "EatOne",
+        upiQrImage: "",
         instagram: "https://www.instagram.com/eat.one1/",
         whatsapp: "918618401072",
         contactEmail: "eatonebusiness@gmail.com",
         website: "https://eatone1.vercel.app/",
-        businessName: "eat.one1",
+        businessName: "EatOne",
         businessAddress: "Bangalore, India",
         fssai: "",
         shippingPolicy:
-          "Delivery timelines and shipping availability are confirmed at checkout. Contact us on WhatsApp for delivery questions.",
+          "Shipping is calculated by packed weight and destination using the supplied courier rate card. The first slab covers up to 500 g; published slabs apply through 10 kg. Orders above 10 kg need a custom quote. Online payment only.",
         refundPolicy:
           "Please contact us on WhatsApp with your order number and photos if an item arrives damaged or incorrect. Refund eligibility and timelines will be confirmed by our team.",
         privacyPolicy:
-          "We use your account and delivery information to fulfil orders and provide support. Payment details are handled by the payment provider. Contact us to request access to or deletion of your data.",
+          "We use your account, delivery information, UPI transaction reference and submitted payment screenshot to fulfil orders and verify payment. Contact us to request access to or deletion of your data.",
         terms:
           "Product availability is subject to stock. Please review ingredients and allergens before ordering. Nutrition information relates to the stated serving size; snacks are not a substitute for medical advice.",
       }),

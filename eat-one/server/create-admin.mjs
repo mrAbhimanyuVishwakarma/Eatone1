@@ -13,7 +13,7 @@ await query(
   [
     randomUUID(),
     email,
-    "eat.one1 Admin",
+    "EatOne Admin",
     await hashPassword(password),
     "admin",
     new Date().toISOString(),

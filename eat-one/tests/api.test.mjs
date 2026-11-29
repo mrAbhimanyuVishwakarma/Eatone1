@@ -58,7 +58,7 @@ before(async () => {
     );
     server.stdout.on("data", (b) => {
       output += b;
-      if (output.includes("eat.one1 is running")) {
+      if (output.includes("EatOne is running")) {
         clearTimeout(timer);
         resolve();
       }
@@ -193,7 +193,7 @@ test("accounts, authorization, publication, inventory, checkout and order owners
   r = await req("/checkout", { method: "POST", cookie: userCookie, body });
   assert.equal(r.status, 200);
   orderId = r.data.order.id;
-  assert.equal(r.data.order.total, 56900);
+  assert.equal(r.data.order.total, 56500);
   assert.equal(r.data.order.payment_status, "test_paid");
   r = await req("/checkout", { method: "POST", cookie: userCookie, body });
   assert.equal(r.data.order.id, orderId);

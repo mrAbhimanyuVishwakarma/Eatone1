@@ -1,8 +1,8 @@
-# eat.one1
+# EatOne
 
-Production-ready foundation for the **eat.one1** snack storefront and its protected owner dashboard.
+Production-ready foundation for the **EatOne** snack storefront and its protected admin dashboard.
 
-The application includes a responsive React storefront, ten high-resolution catalog products, customer accounts, wishlist and ordering flows, product administration, Supabase PostgreSQL persistence, sales insights, service-health monitoring, and a Razorpay-ready checkout integration.
+The application includes a responsive React storefront, ten high-resolution catalog products, customer accounts, wishlist and ordering flows, product administration, Supabase PostgreSQL persistence, sales insights, service-health monitoring, manual UPI verification for launch, and a Razorpay integration retained for later growth.
 
 ## Links and contact
 
@@ -14,7 +14,13 @@ The application includes a responsive React storefront, ten high-resolution cata
 | WhatsApp     | [+91 861 840 1072](https://wa.me/918618401072)                                |
 | Email        | [eatonebusiness@gmail.com](mailto:eatonebusiness@gmail.com)                   |
 
-Ownership migration instructions are in the [Account Transfer Guide](docs/ACCOUNT_TRANSFER_GUIDE.md).
+## Project documentation
+
+| Document | Purpose |
+| --- | --- |
+| [Pending Work and Production Launch Plan](docs/PENDING_WORK_AND_LAUNCH_PLAN.md) | Prioritized launch blockers, baby steps, validation evidence, and final go-live gate |
+| [Account Transfer Guide](docs/ACCOUNT_TRANSFER_GUIDE.md) | Future transfer of GitHub, Vercel, Supabase, Razorpay, domain, secrets, and operations |
+| [Local verification with Skills and REA](docs/LOCAL_VERIFICATION.md) | Repeatable app checks, isolated browser journeys, and built-artifact evidence using the sibling tool checkouts |
 
 ## Current production status
 
@@ -25,7 +31,7 @@ Ownership migration instructions are in the [Account Transfer Guide](docs/ACCOUN
 | Product catalog                   | Running        | Ten products with 1254×1254 images                                       |
 | Customer and admin authentication | Running        | Server-managed sessions and role checks                                  |
 | Product image uploads             | Setup required | Connect Vercel Blob for durable admin uploads                            |
-| Razorpay checkout                 | Setup required | Checkout remains disabled until merchant keys and webhook are configured |
+| Manual UPI checkout               | Ready in code  | Add the receiving UPI ID/QR in Admin settings before accepting orders     |
 
 The admin dashboard displays these services using green, orange, and red status cards. Orange means configuration or attention is required; red means an error or incomplete live configuration.
 
@@ -35,7 +41,7 @@ The admin dashboard displays these services using green, orange, and red status 
 
 - Responsive homepage, shop, category and occasion filters, search and sorting.
 - Product pages with price, MRP, pack size, stock, ingredients, allergens, nutrition, storage and shelf life.
-- Ten high-resolution eat.one1 catalog images plus the supplied customer-review highlight.
+- Ten high-resolution EatOne catalog images plus the supplied customer-review highlight.
 - Customer registration, sign-in, password changes and secure sign-out.
 - Wishlist, persistent shopping bag, saved delivery address and order history.
 - Server-calculated prices, shipping and stock validation.
@@ -52,7 +58,7 @@ The admin dashboard displays these services using green, orange, and red status 
 - View subscribers and product-level performance.
 - Review 30-day views, units sold, product revenue, conversion indicators and sales trends.
 - Receive cautious price-test, merchandising and restocking suggestions based on real store data.
-- Monitor API, Supabase, image storage and Razorpay status.
+- Monitor API, Supabase, image storage and payment status.
 
 Test orders are excluded from paid revenue and sales recommendations.
 
@@ -65,7 +71,7 @@ Test orders are excluded from paid revenue and sales recommendations.
 | Production database | Supabase PostgreSQL                                   |
 | Local database      | Node SQLite                                           |
 | Image uploads       | Vercel Blob integration; bundled images remain static |
-| Payments            | Razorpay-ready server integration                     |
+| Payments            | Manual UPI verification now; Razorpay available later |
 | Hosting             | Vercel                                                |
 | Tests               | Node test runner and Playwright Core                  |
 
@@ -102,6 +108,7 @@ cd Eatone1\eat-one
 npm ci
 node server/local-setup.mjs
 npm run admin
+npm run seed:catalog
 npm run dev
 ```
 
@@ -133,7 +140,7 @@ Copy [.env.example](.env.example) when configuring another environment.
 | `DATABASE_SSL_REJECT_UNAUTHORIZED` | Controls certificate-chain verification                   |
 | `DATABASE_POOL_MAX`                | Per-instance database connection limit; use `1` on Vercel |
 | `TRUST_PROXY_HOPS`                 | Trusted reverse-proxy count; Vercel uses `1`              |
-| `PAYMENTS_MODE`                    | `disabled`, local-only `test`, or `razorpay`              |
+| `PAYMENTS_MODE`                    | `upi_manual` (current), `disabled`, local `test`, or `razorpay` |
 | `RAZORPAY_KEY_ID`                  | Razorpay public merchant key ID                           |
 | `RAZORPAY_KEY_SECRET`              | Razorpay server secret                                    |
 | `RAZORPAY_WEBHOOK_SECRET`          | Independent webhook-signing secret                        |
@@ -144,7 +151,7 @@ Production refuses to start with SQLite, a non-HTTPS `SITE_ORIGIN`, or test paym
 
 ## Database and Supabase
 
-Production uses the **eat.one1** Supabase project in Mumbai:
+Production uses the **EatOne** Supabase project in Mumbai:
 
 - Project reference: `qprmatfkdczqiziudfxp`
 - Schema: [supabase/migrations](supabase/migrations)
@@ -161,7 +168,7 @@ npx supabase db advisors --remote --type security
 
 Local development uses `data/eat-one.sqlite` unless `DATABASE_URL` is supplied.
 
-Important: `npm run build` executes `postbuild`, which runs `server/import-eatone-products.mjs`. If `DATABASE_URL` is present, the catalog import targets that database. Verify the selected environment before building.
+`npm run build` compiles the frontend without connecting to a database. Catalog setup is a separate, explicit `npm run seed:catalog` command, which reads `.env` and targets `DATABASE_URL` when configured or the local SQLite database otherwise. It inserts only missing catalog products in a transaction, preserving existing product IDs, owner edits, prices, stock, visibility and store settings. Review the selected database before seeding; update existing products through the admin dashboard.
 
 ## Product administration
 
@@ -180,7 +187,19 @@ Bundled catalog images work without an external service. New images uploaded thr
 
 Until Vercel Blob is connected, the dashboard correctly reports image storage as orange. Do not rely on temporary serverless filesystem uploads in production.
 
-## Razorpay setup
+## Payment setup
+
+The current launch flow uses manual UPI verification:
+
+```dotenv
+PAYMENTS_MODE=upi_manual
+```
+
+In **Admin → Settings → UPI payment**, add the payee name, UPI ID, and QR image URL. A customer pays the exact order total, submits the UPI transaction/reference ID and a screenshot, and the order moves to **awaiting verification**. In **Admin → Orders**, open the screenshot and match the amount and transaction ID in the receiving UPI/bank account before selecting **Verify against UPI account**. Never accept a screenshot alone as proof.
+
+Razorpay remains available for a later migration when order volume justifies automated confirmation.
+
+### Razorpay (later)
 
 Local test mode never moves funds:
 
@@ -215,7 +234,7 @@ The server:
 
 Pending payment orders retain their stock reservation. Automated expiry, automatic restocking, refunds, disputes and shipping-provider integration are not yet implemented.
 
-The experimental YouPI-PG payment project is intentionally not integrated because it is not appropriate for production merchant settlement verification.
+Manual UPI verification is intentionally human-approved. Screenshots and user-entered transaction IDs are not treated as proof until an admin matches them against the receiving account.
 
 ## Vercel deployment
 
@@ -229,10 +248,10 @@ DATABASE_SSL=true
 DATABASE_SSL_REJECT_UNAUTHORIZED=false
 DATABASE_POOL_MAX=1
 TRUST_PROXY_HOPS=1
-PAYMENTS_MODE=disabled
+PAYMENTS_MODE=upi_manual
 ```
 
-Add Vercel Blob and Razorpay variables when those services are activated. Each push to `main` triggers a production deployment.
+Add Vercel Blob now for durable product and payment-proof uploads. Add Razorpay variables only when automated payments are activated later. Each push to `main` triggers a production deployment.
 
 ## Commands
 
@@ -240,13 +259,17 @@ Add Vercel Blob and Razorpay variables when those services are activated. Each p
 | --------------------------------- | ---------------------------------------------------- |
 | `npm run dev`                     | Start the local storefront and API                   |
 | `npm run admin`                   | Create or reset the configured administrator         |
-| `npm run build`                   | Build the frontend and run the catalog import        |
+| `npm run build`                   | Build the frontend without database writes           |
+| `npm run seed:catalog`            | Add missing catalog products to the selected database |
 | `npm start`                       | Start the application server                         |
 | `npm test`                        | Run API, authorization, inventory and checkout tests |
 | `node tests/browser-smoke.mjs`    | Run the browser smoke journey                        |
 | `node tests/browser-purchase.mjs` | Run the browser purchase journey                     |
+| `npm run test:browser`            | Run both isolated browser journeys against the build |
+| `npm run verify`                  | Run API/catalog tests, build, and browser journeys    |
+| `npm run verify:tools`            | Verify local Skills inventory and inspect `dist/` with local REA |
 
-Browser tests use Playwright Core and an installed Chromium. Set `CHROME_PATH` when Chromium is installed in a non-standard location. Test screenshots are written to the ignored `test-results/` directory.
+Browser tests use Playwright Core and an installed Chrome, Edge or Chromium. Set `CHROME_PATH` for a non-standard executable. They start and stop their own servers on ports 3100/3101 using temporary SQLite databases and test payments; they do not load `.env`. Build first when running browser tests directly. Screenshots and tool reports are written to the ignored `test-results/` directory.
 
 ## Security model
 
@@ -265,8 +288,10 @@ Browser tests use Playwright Core and an installed Chromium. Set `CHROME_PATH` w
 
 Before accepting real orders:
 
+Detailed ownership, implementation, and verification steps are maintained in the [Pending Work and Production Launch Plan](docs/PENDING_WORK_AND_LAUNCH_PLAN.md).
+
 - [ ] Connect Vercel Blob and test an admin image upload.
-- [ ] Complete Razorpay merchant KYC, keys, webhook and controlled test payment.
+- [ ] Add the EatOne UPI ID and QR, then complete one controlled payment-verification test.
 - [ ] Add and verify FSSAI, tax and legal business details.
 - [ ] Confirm every label, ingredient, allergen, nutrition and shelf-life value.
 - [ ] Finalize shipping, cancellation, return, refund, privacy and terms policies.
@@ -278,7 +303,7 @@ Before accepting real orders:
 
 ## Design and source evidence
 
-The visual system is an original eat.one1 implementation informed by the warm, playful direction of Chak Now and the catalog hierarchy of Anand Sweets. It does not copy their code, logos or checkout implementation.
+The visual system is an original EatOne implementation informed by the warm, playful direction of Chak Now and the catalog hierarchy of Anand Sweets. It does not copy their code, logos or checkout implementation.
 
 Reference captures and source research are stored under the repository-level `research/` directory. Public Instagram material was used only as brand/product evidence. Product claims were not inferred beyond supplied catalog information. The current website uses high-resolution catalog assets rather than low-resolution Instagram screenshots.
 
@@ -292,4 +317,4 @@ DM Sans and DM Serif Display are self-hosted under the SIL Open Font License.
 - Database: Supabase project `qprmatfkdczqiziudfxp`
 - Primary contact: [eatonebusiness@gmail.com](mailto:eatonebusiness@gmail.com)
 
-Keep infrastructure under an eat.one1-controlled business email and enable two-factor authentication for GitHub, Vercel, Supabase, Razorpay and the domain registrar.
+Keep infrastructure under an EatOne-controlled business email and enable two-factor authentication for GitHub, Vercel, Supabase, Razorpay and the domain registrar.

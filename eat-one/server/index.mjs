@@ -6,6 +6,7 @@ import { put } from "@vercel/blob";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { calculateShipping } from "../src/shipping.js";
 import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres } from "./db.mjs";
 import {
@@ -21,10 +22,10 @@ const uploadRoot = process.env.VERCEL
   ? path.join("/tmp", "eat-one-uploads")
   : path.join(root, "uploads");
 const production = process.env.NODE_ENV === "production";
-const paymentMode = process.env.PAYMENTS_MODE || "disabled";
+const paymentMode = process.env.PAYMENTS_MODE || "upi_manual";
 if (production && paymentMode === "test")
   throw new Error(
-    "Test payments are disabled in production. Set PAYMENTS_MODE=razorpay or disabled.",
+    "Test payments are disabled in production. Set PAYMENTS_MODE=upi_manual, razorpay, or disabled.",
   );
 if (production && !postgres)
   throw new Error("Production requires DATABASE_URL for PostgreSQL.");
@@ -150,10 +151,14 @@ const emailValue = (v) => {
   return e;
 };
 const now = () => new Date().toISOString();
-const settings = async () =>
-  JSON.parse(
+const settings = async () => ({
+  upiId: "",
+  upiPayeeName: "EatOne",
+  upiQrImage: "",
+  ...JSON.parse(
     (await query("SELECT value FROM settings WHERE id=?", ["store"]))[0].value,
-  );
+  ),
+});
 const parseProduct = (p) => ({
   ...p,
   price: Number(p.price),
@@ -169,12 +174,14 @@ const parseOrder = (o) => ({
   items: JSON.parse(o.items),
   address: JSON.parse(o.address),
 });
-app.get("/api/config", async (req, res) =>
+app.get("/api/config", async (req, res) => {
+  const storeSettings = await settings();
   res.json({
-    settings: await settings(),
+    settings: storeSettings,
     paymentMode,
     paymentReady:
       paymentMode === "test" ||
+      (paymentMode === "upi_manual" && !!(storeSettings.upiId || storeSettings.upiQrImage)) ||
       (paymentMode === "razorpay" &&
         !!process.env.RAZORPAY_KEY_ID &&
         !!process.env.RAZORPAY_KEY_SECRET),
@@ -183,8 +190,8 @@ app.get("/api/config", async (req, res) =>
       : postgres
         ? "PostgreSQL"
         : "SQLite (local)",
-  }),
-);
+  });
+});
 app.get("/api/auth/me", (req, res) => res.json({ user: req.user || null }));
 app.post("/api/auth/register", loginLimit, async (req, res) => {
   const email = emailValue(req.body.email);
@@ -392,7 +399,7 @@ async function markPaid(providerId, payment) {
 app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
   if (
     paymentMode === "disabled" ||
-    (paymentMode !== "test" && paymentMode !== "razorpay")
+    (paymentMode !== "test" && paymentMode !== "razorpay" && paymentMode !== "upi_manual")
   )
     throw fail("Checkout opens soon. Please contact us on WhatsApp.", 503);
   if (
@@ -400,6 +407,11 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
     (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET)
   )
     throw fail("Online payments are not configured yet.", 503);
+  if (paymentMode === "upi_manual") {
+    const storeSettings = await settings();
+    if (!storeSettings.upiId && !storeSettings.upiQrImage)
+      throw fail("UPI payment details are not configured yet.", 503);
+  }
   const address = addressValue(req.body.address);
   const key = str(req.body.idempotencyKey, "Checkout key", 16, 100);
   if (
@@ -414,7 +426,6 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
     if (cart.has(id)) throw fail("Duplicate cart item.");
     cart.set(id, int(x.quantity, "Quantity", 1, 20));
   }
-  const cfg = await settings();
   let order = await transaction(async (q) => {
     const [existing] = await q("SELECT * FROM orders WHERE idempotency_key=?", [
       key,
@@ -424,7 +435,7 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
         throw fail("Invalid checkout key.", 409);
       return parseOrder(existing);
     }
-    if (paymentMode === "razorpay") {
+    if (paymentMode === "razorpay" || paymentMode === "upi_manual") {
       const [pending] = await q(
         "SELECT COUNT(*) AS count FROM orders WHERE user_id=? AND payment_status='pending'",
         [req.user.id],
@@ -456,8 +467,12 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
       });
       subtotal += p.price * quantity;
     }
-    const shipping =
-      subtotal >= cfg.freeShippingAt * 100 ? 0 : cfg.shippingFee * 100;
+    let shipping;
+    try {
+      shipping = calculateShipping(items, address).fee;
+    } catch (error) {
+      throw fail(error.message);
+    }
     const id = "EO-" + randomUUID().slice(0, 8).toUpperCase();
     for (const item of items)
       await q("UPDATE products SET stock=stock-? WHERE id=?", [
@@ -525,6 +540,46 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
     keyId: paymentMode === "razorpay" ? process.env.RAZORPAY_KEY_ID : undefined,
   });
 });
+const proofUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+app.post(
+  "/api/orders/:id/payment-proof",
+  requireUser,
+  loginLimit,
+  proofUpload.single("image"),
+  async (req, res) => {
+    const reference = str(req.body.reference, "UPI transaction ID", 6, 100);
+    if (!/^[a-zA-Z0-9_-]+$/.test(reference))
+      throw fail("Enter a valid UPI transaction/reference ID.");
+    const b = req.file?.buffer;
+    if (!b) throw fail("Add the payment screenshot.");
+    let ext;
+    if (b.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) ext = "jpg";
+    else if (b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) ext = "png";
+    else if (b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP") ext = "webp";
+    else throw fail("Use a JPG, PNG, or WebP screenshot.");
+    const [order] = await query("SELECT * FROM orders WHERE id=? AND user_id=?", [req.params.id, req.user.id]);
+    if (!order) throw fail("Order not found.", 404);
+    if (order.payment_mode !== "upi_manual" || !["pending", "rejected"].includes(order.payment_status))
+      throw fail("This order is not waiting for UPI proof.", 409);
+    const duplicate = await query("SELECT id FROM orders WHERE payment_id=? AND id<>?", [reference, order.id]);
+    if (duplicate.length) throw fail("That transaction ID was already submitted.", 409);
+    const filename = randomUUID() + "." + ext;
+    let proofUrl;
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      const blob = await put("payment-proofs/" + filename, b, { access: "public", addRandomSuffix: false, contentType: req.file.mimetype });
+      proofUrl = blob.url;
+    } else {
+      await fs.writeFile(path.join(uploadRoot, filename), b, { flag: "wx" });
+      proofUrl = "/uploads/" + filename;
+    }
+    await query("UPDATE orders SET payment_status='awaiting_verification',payment_id=?,provider_order_id=? WHERE id=?", [reference, proofUrl, order.id]);
+    const [updated] = await query("SELECT * FROM orders WHERE id=?", [order.id]);
+    res.json({ order: parseOrder(updated) });
+  },
+);
 app.post("/api/payments/verify", requireUser, async (req, res) => {
   if (paymentMode !== "razorpay")
     throw fail("Online payments are unavailable.", 503);
@@ -785,15 +840,17 @@ app.get("/api/admin/insights", async (req, res) => {
     },
     {
       key: "payments",
-      name: "Razorpay payments",
+      name: paymentMode === "upi_manual" ? "Manual UPI verification" : "Razorpay payments",
       status:
-        paymentMode === "razorpay" && razorpayParts === 3
+        paymentMode === "upi_manual" || (paymentMode === "razorpay" && razorpayParts === 3)
           ? "green"
           : paymentMode === "razorpay" && razorpayParts > 0
             ? "red"
             : "orange",
       detail:
-        paymentMode === "razorpay" && razorpayParts === 3
+        paymentMode === "upi_manual"
+          ? "Customers submit a UPI transaction ID and screenshot; an admin must match each payment before fulfilment."
+          : paymentMode === "razorpay" && razorpayParts === 3
           ? "Payment keys and webhook secret are configured."
           : paymentMode === "razorpay" && razorpayParts > 0
             ? "Payment configuration is incomplete."
@@ -1002,6 +1059,21 @@ app.put("/api/admin/orders/:id", async (req, res) => {
   });
   res.json({ ok: true });
 });
+app.post("/api/admin/orders/:id/verify-payment", async (req, res) => {
+  const action = str(req.body.action, "Action");
+  if (!["verify", "reject"].includes(action)) throw fail("Invalid payment action.");
+  await transaction(async (q) => {
+    const [o] = await q("SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""), [req.params.id]);
+    if (!o) throw fail("Order not found.", 404);
+    if (o.payment_mode !== "upi_manual" || o.payment_status !== "awaiting_verification")
+      throw fail("This payment is not awaiting verification.", 409);
+    if (action === "verify")
+      await q("UPDATE orders SET payment_status='paid',status='confirmed' WHERE id=?", [o.id]);
+    else
+      await q("UPDATE orders SET payment_status='rejected',payment_id=NULL,provider_order_id=NULL WHERE id=?", [o.id]);
+  });
+  res.json({ ok: true });
+});
 app.get("/api/admin/subscribers", async (req, res) =>
   res.json({
     subscribers: await query(
@@ -1019,6 +1091,9 @@ app.put("/api/admin/settings", async (req, res) => {
     "website",
     "businessName",
     "businessAddress",
+    "upiId",
+    "upiPayeeName",
+    "upiQrImage",
     "fssai",
     "shippingPolicy",
     "refundPolicy",
@@ -1032,15 +1107,6 @@ app.put("/api/admin/settings", async (req, res) => {
       throw fail("WhatsApp number must contain digits only.");
     old.whatsapp = w;
   }
-  if ("shippingFee" in b)
-    old.shippingFee = int(b.shippingFee, "Shipping fee", 0, 10000);
-  if ("freeShippingAt" in b)
-    old.freeShippingAt = int(
-      b.freeShippingAt,
-      "Free shipping threshold",
-      1,
-      100000,
-    );
   await query("UPDATE settings SET value=? WHERE id=?", [
     JSON.stringify(old),
     "store",
@@ -1097,7 +1163,7 @@ if (!process.env.VERCEL) {
   const port = Number(process.env.PORT) || 3000;
   const server = app.listen(port, process.env.HOST || "127.0.0.1", () =>
     console.log(
-      `eat.one1 is running at http://localhost:${port} (${paymentMode} payments)`,
+      `EatOne is running at http://localhost:${port} (${paymentMode} payments)`,
     ),
   );
   server.on("error", (e) => {

@@ -1149,7 +1149,7 @@ app.put("/api/admin/orders/:id", async (req, res) => {
       [req.params.id],
     );
     if (!o) throw fail("Order not found.", 404);
-    if (o.payment_status === "pending")
+    if (!["paid", "test_paid"].includes(o.payment_status))
       throw fail("Verify payment before fulfilment.", 409);
     if (status !== o.status && !allowed[o.status]?.includes(status))
       throw fail("Invalid order status transition.", 409);
@@ -1169,7 +1169,7 @@ app.post("/api/admin/orders/:id/verify-payment", async (req, res) => {
   await transaction(async (q) => {
     const [o] = await q("SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""), [req.params.id]);
     if (!o) throw fail("Order not found.", 404);
-    if (o.payment_mode !== "upi_manual" || o.payment_status !== "awaiting_verification")
+    if (o.status !== "pending" || o.payment_mode !== "upi_manual" || o.payment_status !== "awaiting_verification")
       throw fail("This payment is not awaiting verification.", 409);
     if (action === "verify")
       await q("UPDATE orders SET payment_status='paid',status='confirmed' WHERE id=?", [o.id]);

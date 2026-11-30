@@ -117,12 +117,14 @@ async function update(sql, params, session) {
   const pieces = assignments.split(",").map((piece) => piece.trim());
   const set = {};
   const inc = {};
+  const unset = {};
   let parameterIndex = 0;
   for (const piece of pieces) {
     let part;
     if ((part = piece.match(/^(\w+)=\?$/))) set[part[1]] = params[parameterIndex++];
     else if ((part = piece.match(/^(\w+)=\1-\?$/))) inc[part[1]] = -Number(params[parameterIndex++]);
-    else if ((part = piece.match(/^(\w+)=NULL$/i))) set[part[1]] = null;
+    // An explicit null still occupies a sparse unique index in MongoDB.
+    else if ((part = piece.match(/^(\w+)=NULL$/i))) unset[part[1]] = "";
     else if ((part = piece.match(/^(\w+)='([^']*)'$/))) set[part[1]] = part[2];
     else throw new Error(`Unsupported Mongo assignment: ${piece}`);
   }
@@ -131,6 +133,7 @@ async function update(sql, params, session) {
   const change = {};
   if (Object.keys(set).length) change.$set = set;
   if (Object.keys(inc).length) change.$inc = inc;
+  if (Object.keys(unset).length) change.$unset = unset;
   try {
     await collection(name).updateMany(filter, change, options(session));
     return [];

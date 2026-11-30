@@ -153,12 +153,12 @@ const emailValue = (v) => {
   return e;
 };
 const now = () => new Date().toISOString();
-const settings = async () => ({
+const settings = async (read = query) => ({
   upiId: "",
   upiPayeeName: "EatOne",
   upiQrImage: "",
   ...JSON.parse(
-    (await query("SELECT value FROM settings WHERE id=?", ["store"]))[0].value,
+    (await read("SELECT value FROM settings WHERE id=?", ["store"]))[0].value,
   ),
 });
 const parseProduct = (p) => ({
@@ -534,7 +534,7 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
     let discount = 0;
     if (req.body.couponCode) {
       const requested = str(req.body.couponCode, "Coupon code", 2, 40).toUpperCase();
-      const store = await settings();
+      const store = await settings(q);
       const active = String(store.couponCode || "").trim().toUpperCase();
       const percent = Number(store.couponPercent || 0);
       if (!active || requested !== active || !Number.isInteger(percent) || percent < 1 || percent > 90)

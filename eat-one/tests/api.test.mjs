@@ -184,19 +184,38 @@ test("accounts, authorization, publication, inventory, checkout and order owners
     ).status,
     200,
   );
+  const couponSettings = await req("/admin/settings", {
+    method: "PUT",
+    cookie: adminCookie,
+    body: { couponCode: "TEST10", couponPercent: "10" },
+  });
+  assert.equal(couponSettings.status, 200);
   const body = {
     items: [{ id: productId, quantity: 2 }],
     address,
     idempotencyKey: randomUUID(),
     total: 1,
+    couponCode: "test10",
   };
   r = await req("/checkout", { method: "POST", cookie: userCookie, body });
   assert.equal(r.status, 200);
   orderId = r.data.order.id;
-  assert.equal(r.data.order.total, 56500);
+  assert.equal(r.data.order.total, 51500);
+  assert.equal(r.data.order.discount, 5000);
+  assert.equal(r.data.order.coupon_code, "TEST10");
   assert.equal(r.data.order.payment_status, "test_paid");
   r = await req("/checkout", { method: "POST", cookie: userCookie, body });
   assert.equal(r.data.order.id, orderId);
+  const tracked = await req("/track-order", {
+    method: "POST",
+    body: { orderId, phone: address.phone },
+  });
+  assert.equal(tracked.status, 200);
+  assert.equal(tracked.data.order.id, orderId);
+  assert.equal(tracked.data.order.total, 51500);
+  for (const field of ["address", "user_id", "payment_id", "provider_order_id", "idempotency_key"]) {
+    assert.equal(Object.hasOwn(tracked.data.order, field), false);
+  }
   assert.equal((await req("/products")).data.products[0].stock, 1);
   assert.equal(
     (await req("/orders", { cookie: otherCookie })).data.orders.length,

@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 let server, temp, adminCookie, userCookie, otherCookie, productId, orderId;
 const base = "http://127.0.0.1:3099";
 async function req(route, { method = "GET", body, cookie } = {}) {
@@ -31,6 +32,7 @@ before(async () => {
     PORT: "3099",
     HOST: "127.0.0.1",
     DATABASE_URL: "",
+    MONGODB_URI: "",
     SQLITE_PATH: path.join(temp, "test.sqlite"),
     PAYMENTS_MODE: "test",
     ADMIN_EMAIL: "admin@test.example",
@@ -45,6 +47,13 @@ before(async () => {
       code ? reject(new Error("Admin setup failed")) : resolve(),
     );
   });
+  // Simulate a database created before coupons were available.
+  const legacy = new DatabaseSync(env.SQLITE_PATH);
+  try {
+    legacy.exec("ALTER TABLE orders DROP COLUMN coupon_code; ALTER TABLE orders DROP COLUMN discount;");
+  } finally {
+    legacy.close();
+  }
   server = spawn(process.execPath, ["server/index.mjs"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],

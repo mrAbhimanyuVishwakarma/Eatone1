@@ -122,8 +122,23 @@ export async function transaction(fn) {
 }
 export async function initDB() {
   if (mongo) await initMongo();
-  else if (postgres) await pool.query(schema);
-  else sqlite.exec(schema);
+  else if (postgres) {
+    await pool.query(schema);
+    await pool.query(`
+      ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS coupon_code TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS discount INTEGER NOT NULL DEFAULT 0
+    `);
+  } else {
+    sqlite.exec(schema);
+    await transaction(async () => {
+      const columns = new Set(sqlite.prepare("PRAGMA table_info(orders)").all().map(({ name }) => name));
+      if (!columns.has("coupon_code"))
+        sqlite.exec("ALTER TABLE orders ADD COLUMN coupon_code TEXT NOT NULL DEFAULT ''");
+      if (!columns.has("discount"))
+        sqlite.exec("ALTER TABLE orders ADD COLUMN discount INTEGER NOT NULL DEFAULT 0");
+    });
+  }
   await query(
     "INSERT INTO settings(id,value) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
     [

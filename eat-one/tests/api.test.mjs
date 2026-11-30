@@ -34,7 +34,8 @@ before(async () => {
     DATABASE_URL: "",
     MONGODB_URI: "",
     SQLITE_PATH: path.join(temp, "test.sqlite"),
-    PAYMENTS_MODE: "test",
+    PAYMENTS_MODE: "upi_manual",
+    BLOB_READ_WRITE_TOKEN: "synthetic-test-token",
     ADMIN_EMAIL: "admin@test.example",
     ADMIN_PASSWORD: "AnAdminTestPassword!2026",
   };
@@ -54,7 +55,7 @@ before(async () => {
   } finally {
     legacy.close();
   }
-  server = spawn(process.execPath, ["server/index.mjs"], {
+  server = spawn(process.execPath, ["--experimental-loader", "./tests/helpers/blob-test-loader.mjs", "server/index.mjs"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -85,7 +86,7 @@ after(async () => {
   }
   await rm(temp, { recursive: true, force: true });
 });
-test("accounts, authorization, publication, inventory, checkout and order ownership", async () => {
+test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", async () => {
   assert.equal((await req("/products")).data.products.length, 0);
   assert.equal((await req("/admin/products")).status, 401);
   let r = await req("/auth/login", {
@@ -196,7 +197,7 @@ test("accounts, authorization, publication, inventory, checkout and order owners
   const couponSettings = await req("/admin/settings", {
     method: "PUT",
     cookie: adminCookie,
-    body: { couponCode: "TEST10", couponPercent: "10" },
+    body: { couponCode: "TEST10", couponPercent: "10", upiId: "test-recipient@fixture" },
   });
   assert.equal(couponSettings.status, 200);
   const body = {
@@ -212,7 +213,7 @@ test("accounts, authorization, publication, inventory, checkout and order owners
   assert.equal(r.data.order.total, 51500);
   assert.equal(r.data.order.discount, 5000);
   assert.equal(r.data.order.coupon_code, "TEST10");
-  assert.equal(r.data.order.payment_status, "test_paid");
+  assert.equal(r.data.order.payment_status, "pending");
   r = await req("/checkout", { method: "POST", cookie: userCookie, body });
   assert.equal(r.data.order.id, orderId);
   const tracked = await req("/track-order", {
@@ -254,16 +255,40 @@ test("accounts, authorization, publication, inventory, checkout and order owners
     ).status,
     409,
   );
-  assert.equal(
-    (
-      await req("/admin/orders/" + orderId, {
-        method: "PUT",
-        cookie: adminCookie,
-        body: { status: "packing" },
-      })
-    ).status,
-    200,
-  );
+  const adminOrderRoute = `/admin/orders/${orderId}`;
+  const fulfil = () => req(adminOrderRoute, {
+    method: "PUT", cookie: adminCookie, body: { status: "packing" },
+  });
+  assert.equal((await fulfil()).status, 409);
+
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jrZkAAAAASUVORK5CYII=", "base64");
+  async function submitProof(cookie, reference) {
+    const body = new FormData();
+    body.append("reference", reference);
+    body.append("image", new Blob([png], { type: "image/png" }), "proof.png");
+    return fetch(`${base}/api/orders/${orderId}/payment-proof`, {
+      method: "POST", headers: { Cookie: cookie, "X-Requested-With": "EatOne" }, body,
+    });
+  }
+  const review = (action) => req(`${adminOrderRoute}/verify-payment`, {
+    method: "POST", cookie: adminCookie, body: { action },
+  });
+  assert.equal((await submitProof(otherCookie, "TESTREF01")).status, 404);
+  const firstProof = await submitProof(userCookie, "TESTREF01");
+  assert.equal(firstProof.status, 200);
+  assert.equal((await firstProof.json()).order.payment_status, "awaiting_verification");
+  const imageUrl = `${base}/api${adminOrderRoute}/payment-proof-file`;
+  assert.equal((await fetch(imageUrl, { headers: { Cookie: userCookie } })).status, 403);
+  const proofImage = await fetch(imageUrl, { headers: { Cookie: adminCookie } });
+  assert.equal(proofImage.status, 200);
+  assert.equal(proofImage.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(Buffer.from(await proofImage.arrayBuffer()), png);
+  assert.equal((await fulfil()).status, 409);
+  assert.equal((await review("reject")).status, 200);
+  assert.equal((await submitProof(userCookie, "TESTREF02")).status, 200);
+  assert.equal((await review("verify")).status, 200);
+  assert.equal((await req("/orders", { cookie: userCookie })).data.orders[0].payment_status, "paid");
+  assert.equal((await fulfil()).status, 200);
   assert.equal(
     (
       await req("/admin/orders/" + orderId, {

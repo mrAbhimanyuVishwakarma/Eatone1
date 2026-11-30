@@ -2,7 +2,7 @@ import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
-import { get, put } from "@vercel/blob";
+import { del, get, put } from "@vercel/blob";
 import { Readable } from "node:stream";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
@@ -635,7 +635,7 @@ app.post(
     else throw fail("Use a JPG, PNG, or WebP screenshot.");
     const [order] = await query("SELECT * FROM orders WHERE id=? AND user_id=?", [req.params.id, req.user.id]);
     if (!order) throw fail("Order not found.", 404);
-    if (order.payment_mode !== "upi_manual" || !["pending", "rejected"].includes(order.payment_status))
+    if (order.status !== "pending" || order.payment_mode !== "upi_manual" || !["pending", "rejected"].includes(order.payment_status))
       throw fail("This order is not waiting for UPI proof.", 409);
     const duplicate = await query("SELECT id FROM orders WHERE payment_id=? AND id<>?", [reference, order.id]);
     if (duplicate.length) throw fail("That transaction ID was already submitted.", 409);
@@ -647,8 +647,28 @@ app.post(
       addRandomSuffix: false,
       contentType: ext === "jpg" ? "image/jpeg" : `image/${ext}`,
     });
-    await query("UPDATE orders SET payment_status='awaiting_verification',payment_id=?,provider_order_id=? WHERE id=?", [reference, blob.pathname, order.id]);
-    const [updated] = await query("SELECT * FROM orders WHERE id=?", [order.id]);
+    let updated;
+    try {
+      updated = await transaction(async (q) => {
+        const [current] = await q(
+          "SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
+          [order.id],
+        );
+        if (current?.status !== "pending" || !["pending", "rejected"].includes(current.payment_status))
+          throw fail("This order is no longer waiting for UPI proof. Contact EatOne if you already paid.", 409);
+        await q(
+          "UPDATE orders SET payment_status='awaiting_verification',payment_id=?,provider_order_id=? WHERE id=?",
+          [reference, blob.pathname, order.id],
+        );
+        return { ...current, payment_status: "awaiting_verification", payment_id: reference, provider_order_id: blob.pathname };
+      });
+    } catch (error) {
+      // Keep the image if the database outcome is unknown. A committed order may reference it.
+      if (error.status === 409 || error.code === "23505") {
+        await del(blob.pathname).catch(() => console.error("Unused payment proof cleanup failed."));
+      }
+      throw error;
+    }
     res.json({ order: parseOrder(updated) });
   },
 );

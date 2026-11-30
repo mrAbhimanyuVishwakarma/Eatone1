@@ -24,6 +24,7 @@ const uploadRoot = process.env.VERCEL
   : path.join(root, "uploads");
 const production = process.env.NODE_ENV === "production";
 const paymentMode = process.env.PAYMENTS_MODE || "upi_manual";
+const privateBlobConfigured = Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 if (production && paymentMode === "test")
   throw new Error(
     "Test payments are disabled in production. Set PAYMENTS_MODE=upi_manual, razorpay, or disabled.",
@@ -199,7 +200,7 @@ app.get("/api/config", async (req, res) => {
     paymentMode,
     paymentReady:
       paymentMode === "test" ||
-      (paymentMode === "upi_manual" && !!(storeSettings.upiId || storeSettings.upiQrImage)) ||
+      (paymentMode === "upi_manual" && privateBlobConfigured && !!(storeSettings.upiId || storeSettings.upiQrImage)) ||
       (paymentMode === "razorpay" &&
         !!process.env.RAZORPAY_KEY_ID &&
         !!process.env.RAZORPAY_KEY_SECRET),
@@ -465,6 +466,8 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
     const storeSettings = await settings();
     if (!storeSettings.upiId && !storeSettings.upiQrImage)
       throw fail("UPI payment details are not configured yet.", 503);
+    if (!privateBlobConfigured)
+      throw fail("Checkout is temporarily unavailable. Please contact EatOne.", 503);
   }
   const address = addressValue(req.body.address);
   const key = str(req.body.idempotencyKey, "Checkout key", 16, 100);
@@ -637,15 +640,14 @@ app.post(
     const duplicate = await query("SELECT id FROM orders WHERE payment_id=? AND id<>?", [reference, order.id]);
     if (duplicate.length) throw fail("That transaction ID was already submitted.", 409);
     const filename = randomUUID() + "." + ext;
-    let proofUrl;
-    if (process.env.BLOB_READ_WRITE_TOKEN) {
-      const blob = await put("payment-proofs/" + filename, b, { access: "private", addRandomSuffix: false, contentType: req.file.mimetype });
-      proofUrl = blob.pathname;
-    } else {
-      await fs.writeFile(path.join(uploadRoot, filename), b, { flag: "wx" });
-      proofUrl = "/uploads/" + filename;
-    }
-    await query("UPDATE orders SET payment_status='awaiting_verification',payment_id=?,provider_order_id=? WHERE id=?", [reference, proofUrl, order.id]);
+    if (!privateBlobConfigured)
+      throw fail("Payment proof storage is temporarily unavailable. Please contact EatOne.", 503);
+    const blob = await put(`payment-proofs/${filename}`, b, {
+      access: "private",
+      addRandomSuffix: false,
+      contentType: ext === "jpg" ? "image/jpeg" : `image/${ext}`,
+    });
+    await query("UPDATE orders SET payment_status='awaiting_verification',payment_id=?,provider_order_id=? WHERE id=?", [reference, blob.pathname, order.id]);
     const [updated] = await query("SELECT * FROM orders WHERE id=?", [order.id]);
     res.json({ order: parseOrder(updated) });
   },
@@ -739,6 +741,7 @@ app.get("/api/admin/orders/:id/payment-proof-file", async (req, res) => {
   if (!order || !order.provider_order_id?.startsWith("payment-proofs/"))
     throw fail("Payment proof not found.", 404);
   const result = await get(order.provider_order_id, { access: "private" });
+  if (!result) throw fail("Payment proof not found.", 404);
   if (result.statusCode !== 200) return res.status(304).end();
   res.set({ "Content-Type": result.blob.contentType, "Content-Length": String(result.blob.size), "Cache-Control": "private, no-store", "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff" });
   Readable.fromWeb(result.stream).pipe(res);

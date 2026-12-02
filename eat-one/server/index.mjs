@@ -13,10 +13,12 @@ import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
 import {
   auth,
+  authenticateGuest,
   createSession,
   hashPassword,
   checkPassword,
   requireUser,
+  requireOrderOwnerSession,
   requireAdmin,
 } from "./auth.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -268,7 +270,7 @@ app.post("/api/auth/login", loginLimit, async (req, res) => {
   const [u] = await query("SELECT * FROM users WHERE email=?", [email]);
   const dummy = "a".repeat(32) + ":" + "0".repeat(128);
   const valid = await checkPassword(password, u?.password || dummy);
-  if (!u || !valid) throw fail("Email or password is incorrect.", 401);
+  if (!u || u.role === "guest" || !valid) throw fail("Email or password is incorrect.", 401);
   await createSession(res, u.id);
   res.json({ user: { id: u.id, email: u.email, name: u.name, role: u.role } });
 });
@@ -384,16 +386,18 @@ app.put("/api/address", requireUser, async (req, res) => {
   );
   res.json({ address: a });
 });
-app.get("/api/orders", requireUser, async (req, res) => {
+async function orderHistory(ownerId) {
   await expireAbandonedOrders();
-  res.json({
-    orders: (
-      await query(
-        "SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC",
-        [req.user.id],
-      )
-    ).map(parseOrder),
-  });
+  return (await query(
+    "SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC", [ownerId],
+  )).map(parseOrder);
+}
+app.get("/api/orders", requireUser, async (req, res) => {
+  res.json({ orders: await orderHistory(req.user.id) });
+});
+app.get("/api/guest/orders", async (req, res) => {
+  const guest = await authenticateGuest(req);
+  res.json({ orders: guest ? await orderHistory(guest.id) : [] });
 });
 async function razorpay(route, body) {
   const key = process.env.RAZORPAY_KEY_ID,
@@ -451,7 +455,22 @@ async function markPaid(providerId, payment) {
     });
   });
 }
-app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
+app.post("/api/checkout/guest-session", loginLimit, async (req, res) => {
+  if (!req.user && !(await authenticateGuest(req))) {
+    const id = randomUUID();
+    await query("INSERT INTO users(id,email,name,password,role,created_at) VALUES(?,?,?,?,?,?)", [
+      id, `${id}@guest.eatone.invalid`, "Guest checkout", await hashPassword(randomUUID()), "guest", now(),
+    ]);
+    await createSession(res, id, { guest: true });
+  }
+  res.json({ ok: true });
+});
+
+const ownsOrder = (req, order) =>
+  order && (order.user_id === req.user?.id || order.user_id === req.guest?.id);
+
+app.post("/api/checkout", checkoutLimit, requireOrderOwnerSession, async (req, res) => {
+  const owner = req.user || req.guest;
   await expireAbandonedOrders();
   if (
     paymentMode === "disabled" ||
@@ -489,14 +508,14 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
       key,
     ]);
     if (existing) {
-      if (existing.user_id !== req.user.id)
+      if (existing.user_id !== owner.id)
         throw fail("Invalid checkout key.", 409);
       return parseOrder(existing);
     }
     if (paymentMode === "razorpay" || paymentMode === "upi_manual") {
       const [pending] = await q(
         "SELECT COUNT(*) AS count FROM orders WHERE user_id=? AND payment_status='pending'",
-        [req.user.id],
+        [owner.id],
       );
       if (Number(pending.count) >= 3)
         throw fail(
@@ -551,7 +570,7 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
       ]);
     const o = {
       id,
-      user_id: req.user.id,
+      user_id: owner.id,
       items: JSON.stringify(items),
       address: JSON.stringify(address),
       total: subtotal - discount + shipping,
@@ -571,7 +590,7 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
       "INSERT INTO orders(id,user_id,items,address,total,shipping,coupon_code,discount,status,payment_status,payment_mode,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [
         id,
-        req.user.id,
+        owner.id,
         o.items,
         o.address,
         o.total,
@@ -620,7 +639,7 @@ const proofUpload = multer({
 });
 app.post(
   "/api/orders/:id/payment-proof",
-  requireUser,
+  requireOrderOwnerSession,
   loginLimit,
   proofUpload.single("image"),
   async (req, res) => {
@@ -634,8 +653,8 @@ app.post(
     else if (b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) ext = "png";
     else if (b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP") ext = "webp";
     else throw fail("Use a JPG, PNG, or WebP screenshot.");
-    const [order] = await query("SELECT * FROM orders WHERE id=? AND user_id=?", [req.params.id, req.user.id]);
-    if (!order) throw fail("Order not found.", 404);
+    const [order] = await query("SELECT * FROM orders WHERE id=?", [req.params.id]);
+    if (!ownsOrder(req, order)) throw fail("Order not found.", 404);
     if (order.status !== "pending" || order.payment_mode !== "upi_manual" || !["pending", "rejected"].includes(order.payment_status))
       throw fail("This order is not waiting for UPI proof.", 409);
     const duplicate = await query("SELECT id FROM orders WHERE payment_id=? AND id<>?", [reference, order.id]);
@@ -673,16 +692,16 @@ app.post(
     res.json({ order: parseOrder(updated) });
   },
 );
-app.post("/api/payments/verify", requireUser, async (req, res) => {
+app.post("/api/payments/verify", requireOrderOwnerSession, async (req, res) => {
   if (paymentMode !== "razorpay")
     throw fail("Online payments are unavailable.", 503);
   const id = str(req.body.razorpay_order_id, "Payment order", 5, 100),
     pid = str(req.body.razorpay_payment_id, "Payment", 5, 100);
   const [o] = await query(
-    "SELECT * FROM orders WHERE provider_order_id=? AND user_id=?",
-    [id, req.user.id],
+    "SELECT * FROM orders WHERE provider_order_id=?",
+    [id],
   );
-  if (!o) throw fail("Order not found.", 404);
+  if (!ownsOrder(req, o)) throw fail("Order not found.", 404);
   if (
     !verifyHmac(
       `${id}|${pid}`,
@@ -696,7 +715,7 @@ app.post("/api/payments/verify", requireUser, async (req, res) => {
 });
 app.post(
   "/api/orders/:id/payment-session",
-  requireUser,
+  requireOrderOwnerSession,
   loginLimit,
   async (req, res) => {
     if (paymentMode !== "razorpay")
@@ -706,7 +725,7 @@ app.post(
         "SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
         [req.params.id],
       );
-      if (!o || o.user_id !== req.user.id) throw fail("Order not found.", 404);
+      if (!ownsOrder(req, o)) throw fail("Order not found.", 404);
       if (
         o.payment_mode !== "razorpay" ||
         o.payment_status !== "pending" ||
@@ -730,9 +749,9 @@ app.post(
     res.json({ order, keyId: process.env.RAZORPAY_KEY_ID });
   },
 );
-app.post("/api/orders/:id/reconcile", requireUser, async (req, res) => {
+app.post("/api/orders/:id/reconcile", requireOrderOwnerSession, async (req, res) => {
   const [o] = await query("SELECT * FROM orders WHERE id=?", [req.params.id]);
-  if (!o || (o.user_id !== req.user.id && req.user.role !== "admin"))
+  if (!o || (!ownsOrder(req, o) && req.user?.role !== "admin"))
     throw fail("Order not found.", 404);
   if (o.payment_mode !== "razorpay" || !o.provider_order_id)
     throw fail("No provider payment to check.");

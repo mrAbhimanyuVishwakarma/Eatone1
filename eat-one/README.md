@@ -41,6 +41,7 @@ The admin dashboard displays these services using green, orange, and red status 
 - Product pages with price, MRP, pack size, stock, ingredients, allergens, nutrition, storage and shelf life.
 - Ten high-resolution EatOne catalog images plus the supplied customer-review highlight.
 - Customer registration, sign-in, password changes and secure sign-out.
+- Guest checkout with UPI proof and order history in the original browser. Order ID and delivery mobile number also work on the public tracking page.
 - Wishlist, persistent shopping bag, saved delivery address and order history.
 - Server-calculated prices, shipping and stock validation.
 - Public order tracking, FAQ, contact, story, journal, newsletter, policies and official contact links.

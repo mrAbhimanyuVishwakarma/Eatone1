@@ -40,7 +40,7 @@ export default function ResumePayment({ order, reload }) {
             description: d.order.id,
             prefill: {
               name: d.order.address.name,
-              email: user.email,
+              email: user?.email,
               contact: d.order.address.phone,
             },
             theme: { color: "#304b32" },

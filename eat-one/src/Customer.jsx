@@ -433,10 +433,26 @@ export function Account() {
 }
 export function TrackOrder() {
   const [order, setOrder] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [guestOrders, setGuestOrders] = useState([]);
+  const [guestError, setGuestError] = useState("");
+  async function loadGuestOrders() {
+    try {
+      setGuestOrders((await api("/guest/orders")).orders);
+      setGuestError("");
+    } catch (e) {
+      setGuestError(e.message);
+    }
+  }
+  useEffect(() => { loadGuestOrders(); }, []);
   const steps = ["confirmed", "packing", "shipped", "delivered"];
   return <section className="section policy track-order-page">
     <span className="eyebrow">FROM OUR KITCHEN TO YOU</span>
     <h1>Track your order.</h1>
+    {guestOrders.length > 0 && <section aria-label="Guest orders">
+      <h2>Orders from this browser</h2>
+      {guestOrders.map((guestOrder) => <OrderCard key={guestOrder.id} order={guestOrder} reload={loadGuestOrders} />)}
+    </section>}
+    {guestError && <p className="form-error" role="alert">{guestError}</p>}
     <p>Enter the order ID from your confirmation and the delivery mobile number.</p>
     <form className="panel form-grid" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setError(""); setOrder(null);
@@ -471,7 +487,7 @@ export function OrderCard({ order: o, reload, admin = false }) {
             {new Date(o.created_at).toLocaleDateString("en-IN", {
               dateStyle: "medium",
             })}
-            {admin && " · " + o.email}
+            {admin && " · " + (o.email?.endsWith("@guest.eatone.invalid") ? "Guest checkout" : o.email)}
           </small>
         </div>
         <span className={"status " + o.status}>{o.status}</span>
@@ -674,7 +690,6 @@ export function Checkout() {
         })
         .catch((e) => setError(e.message));
   }, [user]);
-  if (!user) return <Login />;
   if (complete)
     return (
       <section className="section checkout-complete">
@@ -699,7 +714,7 @@ export function Checkout() {
           </p>
         )}
         {complete.payment_mode === "upi_manual" && complete.payment_status !== "awaiting_verification" && <UpiPaymentProof order={complete} reload={reload} onSubmitted={setComplete} />}
-        <Link className="button" to="/account/orders">
+        <Link className="button" to={user ? "/account/orders" : "/track-order"}>
           View your order <ArrowUpRight size={17} />
         </Link>
       </section>
@@ -737,11 +752,12 @@ export function Checkout() {
           "Some items are unavailable. Update your bag before continuing.",
         );
       if (config.paymentMode === "razorpay") await loadRazorpay();
+      if (!user) await api("/checkout/guest-session", { method: "POST" });
       const d = await api("/checkout", {
         method: "POST",
         body: { items: cart, address, idempotencyKey: key.current, couponCode: coupon?.code || "" },
       });
-      await api("/address", { method: "PUT", body: address }).catch(() => {});
+      if (user) await api("/address", { method: "PUT", body: address }).catch(() => {});
       if (
         d.order.payment_status === "test_paid" ||
         d.order.payment_status === "paid" ||
@@ -762,7 +778,7 @@ export function Checkout() {
         order_id: d.order.provider_order_id,
         prefill: {
           name: address.name,
-          email: user.email,
+          email: user?.email,
           contact: address.phone,
         },
         theme: { color: "#304a32" },
@@ -778,7 +794,7 @@ export function Checkout() {
           } catch (e) {
             setError(
               e.message +
-                " Your order is saved; check payment status in My orders.",
+                " Check payment status from your order page.",
             );
           } finally {
             setBusy(false);
@@ -788,7 +804,7 @@ export function Checkout() {
           ondismiss: () => {
             setBusy(false);
             setError(
-              "Payment was not completed. Your order is saved under My orders. Retry checkout to continue the same payment.",
+              "Payment was not completed. Retry checkout to continue the same payment.",
             );
           },
         },
@@ -810,6 +826,7 @@ export function Checkout() {
       <h1>
         A little delivery of <em>joy.</em>
       </h1>
+      {!user && <p>Checking out as a guest. <Link className="text-link" to="/login?next=/checkout">Sign in to use a saved address</Link></p>}
       {config?.paymentMode === "test" && (
         <div className="test-note">
           LOCAL TEST CHECKOUT · No money will be charged. No real order will be

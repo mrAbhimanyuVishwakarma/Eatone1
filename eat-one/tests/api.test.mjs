@@ -201,6 +201,13 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
     body: { couponCode: "TEST10", couponPercent: "10", upiId: "test-recipient@fixture" },
   });
   assert.equal(couponSettings.status, 200);
+  const guestSession = await req("/checkout/guest-session", { method: "POST" });
+  assert.equal(guestSession.status, 200);
+  const guestCookie = guestSession.cookie;
+  assert.match(guestCookie, /^eatone_guest=/);
+  assert.equal((await req("/auth/me", { cookie: guestCookie })).data.user, null);
+  assert.equal((await req("/orders", { cookie: guestCookie })).status, 401);
+  const otherGuest = (await req("/checkout/guest-session", { method: "POST" })).cookie;
   const body = {
     items: [{ id: productId, quantity: 2 }],
     address,
@@ -208,15 +215,18 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
     total: 1,
     couponCode: "test10",
   };
-  r = await req("/checkout", { method: "POST", cookie: userCookie, body });
+  r = await req("/checkout", { method: "POST", cookie: guestCookie, body });
   assert.equal(r.status, 200);
   orderId = r.data.order.id;
   assert.equal(r.data.order.total, 51500);
   assert.equal(r.data.order.discount, 5000);
   assert.equal(r.data.order.coupon_code, "TEST10");
   assert.equal(r.data.order.payment_status, "pending");
-  r = await req("/checkout", { method: "POST", cookie: userCookie, body });
+  r = await req("/checkout", { method: "POST", cookie: guestCookie, body });
   assert.equal(r.data.order.id, orderId);
+  assert.equal((await req("/checkout", { method: "POST", cookie: otherGuest, body })).status, 409);
+  assert.equal((await req("/guest/orders", { cookie: otherGuest })).data.orders.length, 0);
+  assert.equal((await req("/guest/orders", { cookie: guestCookie })).data.orders[0].id, orderId);
   const tracked = await req("/track-order", {
     method: "POST",
     body: { orderId, phone: address.phone },
@@ -275,10 +285,11 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
     method: "POST", cookie: adminCookie, body: { action },
   });
   assert.equal((await submitProof(otherCookie, "TESTREF01")).status, 404);
-  const oversized = await submitProof(userCookie, "TESTREF01", Buffer.alloc(imageUploadMaxBytes + 1));
+  assert.equal((await submitProof(otherGuest, "TESTREF01")).status, 404);
+  const oversized = await submitProof(guestCookie, "TESTREF01", Buffer.alloc(imageUploadMaxBytes + 1));
   assert.equal(oversized.status, 400);
   assert.equal((await oversized.json()).error, imageUploadSizeError);
-  const firstProof = await submitProof(userCookie, "TESTREF01");
+  const firstProof = await submitProof(guestCookie, "TESTREF01");
   assert.equal(firstProof.status, 200);
   assert.equal((await firstProof.json()).order.payment_status, "awaiting_verification");
   const imageUrl = `${base}/api${adminOrderRoute}/payment-proof-file`;
@@ -289,9 +300,9 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
   assert.deepEqual(Buffer.from(await proofImage.arrayBuffer()), png);
   assert.equal((await fulfil()).status, 409);
   assert.equal((await review("reject")).status, 200);
-  assert.equal((await submitProof(userCookie, "TESTREF02")).status, 200);
+  assert.equal((await submitProof(guestCookie, "TESTREF02")).status, 200);
   assert.equal((await review("verify")).status, 200);
-  assert.equal((await req("/orders", { cookie: userCookie })).data.orders[0].payment_status, "paid");
+  assert.equal((await req("/guest/orders", { cookie: guestCookie })).data.orders[0].payment_status, "paid");
   assert.equal((await fulfil()).status, 200);
   assert.equal(
     (

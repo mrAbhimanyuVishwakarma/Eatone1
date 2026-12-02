@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useStore, Link, Empty } from "./App";
 import { api, money } from "./api";
+import { imageUploadMaxBytes, imageUploadMaxMB, imageUploadSizeError } from "./upload-limits.js";
 import ResumePayment, { paymentScript as loadRazorpay } from "./ResumePayment";
 import { calculateShipping } from "./shipping";
 const navigate = (to) => {
@@ -632,7 +633,19 @@ function UpiPaymentProof({ order, reload, onSubmitted }) {
       {settings.upiId && <p>UPI ID: <strong>{settings.upiId}</strong></p>}
       {!settings.upiQrImage && !settings.upiId && <p className="form-error">UPI details have not been added by the store yet. Please contact EatOne before paying.</p>}
       <label>UPI transaction / reference ID<input value={reference} onChange={(e) => setReference(e.target.value)} minLength={6} maxLength={100} required /></label>
-      <label>Payment screenshot<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setImage(e.target.files[0])} required /></label>
+      <label>
+        Payment screenshot <small>JPG, PNG or WebP under {imageUploadMaxMB} MB</small>
+        <input type="file" accept="image/jpeg,image/png,image/webp" required onChange={(e) => {
+          const file = e.target.files[0];
+          if (file?.size >= imageUploadMaxBytes) {
+            e.target.value = "";
+            setImage(null);
+            toast(imageUploadSizeError);
+            return;
+          }
+          setImage(file);
+        }} />
+      </label>
       <p className="fine-print">Submission does not confirm payment. EatOne will match the amount and transaction ID in the UPI account before accepting the order.</p>
       <button className="button" disabled={busy || (!settings.upiQrImage && !settings.upiId)}>{busy ? "Submitting…" : "Submit payment proof"}</button>
     </form>

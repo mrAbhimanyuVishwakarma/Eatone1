@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
 let server, temp, adminCookie, userCookie, otherCookie, productId, orderId;
 const base = "http://127.0.0.1:3099";
 async function req(route, { method = "GET", body, cookie } = {}) {
@@ -262,10 +263,10 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
   assert.equal((await fulfil()).status, 409);
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jrZkAAAAASUVORK5CYII=", "base64");
-  async function submitProof(cookie, reference) {
+  async function submitProof(cookie, reference, image = png) {
     const body = new FormData();
     body.append("reference", reference);
-    body.append("image", new Blob([png], { type: "image/png" }), "proof.png");
+    body.append("image", new Blob([image], { type: "image/png" }), "proof.png");
     return fetch(`${base}/api/orders/${orderId}/payment-proof`, {
       method: "POST", headers: { Cookie: cookie, "X-Requested-With": "EatOne" }, body,
     });
@@ -274,6 +275,9 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
     method: "POST", cookie: adminCookie, body: { action },
   });
   assert.equal((await submitProof(otherCookie, "TESTREF01")).status, 404);
+  const oversized = await submitProof(userCookie, "TESTREF01", Buffer.alloc(imageUploadMaxBytes + 1));
+  assert.equal(oversized.status, 400);
+  assert.equal((await oversized.json()).error, imageUploadSizeError);
   const firstProof = await submitProof(userCookie, "TESTREF01");
   assert.equal(firstProof.status, 200);
   assert.equal((await firstProof.json()).order.payment_status, "awaiting_verification");

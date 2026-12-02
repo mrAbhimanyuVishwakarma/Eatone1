@@ -8,6 +8,7 @@ import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { calculateShipping } from "../src/shipping.js";
+import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
 import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
 import {
@@ -615,7 +616,7 @@ app.post("/api/checkout", requireUser, checkoutLimit, async (req, res) => {
 });
 const proofUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: imageUploadMaxBytes, files: 1 },
 });
 app.post(
   "/api/orders/:id/payment-proof",
@@ -1105,7 +1106,7 @@ app.delete("/api/admin/products/:id", async (req, res) => {
 });
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: imageUploadMaxBytes, files: 1 },
 });
 app.post("/api/admin/upload", upload.single("image"), async (req, res) => {
   const b = req.file?.buffer;
@@ -1261,7 +1262,7 @@ app.use((err, req, res, next) => {
       status >= 500
         ? "Something went wrong. Please try again."
         : err.code === "LIMIT_FILE_SIZE"
-          ? "Image must be under 5 MB."
+          ? imageUploadSizeError
           : err.message,
   });
 });

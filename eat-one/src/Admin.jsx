@@ -29,6 +29,7 @@ import {
 import { useStore, Link, Empty, categories, genres } from "./App";
 import { Login, OrderCard } from "./Customer";
 import { api, money } from "./api";
+import { imageUploadMaxMB } from "./upload-limits.js";
 const blank = {
   name: "",
   slug: "",
@@ -796,7 +797,7 @@ function ProductForm({ initial, close, saved }) {
                   ? "Choose a different photo"
                   : "Click to upload a product photo"}
             </span>
-            <small>JPG, PNG or WebP · up to 5 MB</small>
+            <small>JPG, PNG or WebP under {imageUploadMaxMB} MB</small>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"

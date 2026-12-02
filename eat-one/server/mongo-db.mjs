@@ -13,25 +13,28 @@ const duplicate = (error) => {
   throw error;
 };
 
-function where(sql, params) {
-  const clause = sql.match(/\bWHERE\s+(.+?)(?:\s+ORDER BY|$)/i)?.[1] || "";
-  let index = params.length;
+const mongoComparisons = { "<>": "$ne", ">=": "$gte", ">": "$gt", "<=": "$lte", "<": "$lt" };
+
+export function mongoWhere(sql, params) {
+  const clause = sql.match(/\bWHERE\s+(.+?)(?:\s+ORDER BY|$)/i)?.[1];
   const filter = {};
-  const parts = clause.split(/\s+AND\s+/i);
-  index -= parts.filter((part) => /\?/.test(part)).length;
-  for (const part of parts) {
-    const param = /\?/.test(part) ? params[index++] : undefined;
-    let match;
-    if ((match = part.match(/^(?:\w+\.)?(\w+)=\?$/i))) filter[match[1]] = param;
-    else if ((match = part.match(/^(?:\w+\.)?(\w+)<>\?$/i)))
-      filter[match[1]] = { $ne: param };
-    else if ((match = part.match(/^(?:\w+\.)?(\w+)>=\?$/i)))
-      filter[match[1]] = { $gte: param };
-    else if ((match = part.match(/^(?:\w+\.)?(\w+)>\?$/i)))
-      filter[match[1]] = { $gt: param };
-    else if ((match = part.match(/^(?:\w+\.)?(\w+)='([^']*)'$/i)))
-      filter[match[1]] = match[2];
+  let index = 0;
+  for (const part of clause?.split(/\s+AND\s+/i) || []) {
+    const comparison = part.match(/^(?:\w+\.)?(\w+)\s*(<>|>=|<=|=|>|<)\s*\?$/);
+    const literal = part.match(/^(?:\w+\.)?(\w+)\s*=\s*'([^']*)'$/);
+    const field = comparison?.[1] || literal?.[1];
+    if (!field || Object.hasOwn(filter, field)) throw new Error("Unsupported Mongo filter condition.");
+    if (comparison) {
+      const value = params[index++];
+      if (value === undefined) throw new Error("Missing Mongo filter parameter.");
+      const operator = comparison[2];
+      filter[field] = operator === "=" ? value : { [mongoComparisons[operator]]: value };
+    } else {
+      filter[field] = literal[2];
+    }
   }
+  if (index !== params.length || (!clause && /\bWHERE\b/i.test(sql)))
+    throw new Error("Invalid Mongo filter parameters.");
   return filter;
 }
 
@@ -65,7 +68,7 @@ async function select(sql, params, session) {
   const match = sql.match(/^SELECT .+? FROM (\w+)/i);
   if (!match) throw new Error(`Unsupported Mongo query: ${sql}`);
   const name = match[1];
-  const filter = where(sql, params);
+  const filter = mongoWhere(sql, params);
   if (/SELECT COUNT\(\*\) AS count/i.test(sql))
     return [{ count: await collection(name).countDocuments(filter, options(session)) }];
   const projection = projectionFromSelect(sql);
@@ -129,7 +132,7 @@ async function update(sql, params, session) {
     else throw new Error(`Unsupported Mongo assignment: ${piece}`);
   }
   const filterParams = params.slice(parameterIndex);
-  const filter = where(sql, filterParams);
+  const filter = mongoWhere(sql, filterParams);
   const change = {};
   if (Object.keys(set).length) change.$set = set;
   if (Object.keys(inc).length) change.$inc = inc;
@@ -145,7 +148,7 @@ async function update(sql, params, session) {
 async function remove(sql, params, session) {
   const name = sql.match(/^DELETE FROM (\w+)/i)?.[1];
   if (!name) throw new Error(`Unsupported Mongo delete: ${sql}`);
-  await collection(name).deleteMany(where(sql, params), options(session));
+  await collection(name).deleteMany(mongoWhere(sql, params), options(session));
   return [];
 }
 

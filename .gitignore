@@ -1,0 +1,29 @@
+# Local research, reference material, and optional agent tooling
+/research/
+/to be cloned from anandweets.in/
+/tooling/
+/.agents/
+/skills-lock.json
+/eat-one/design-qa.md
+/eat-one/docs/LOCAL_VERIFICATION.md
+/eat-one/scripts/verify-tools.mjs
+
+# Local workspace files and captures
+*.code-workspace
+/.vscode/
+/.idea/
+/Screenshot*.png
+.DS_Store
+Thumbs.db
+
+# Dependencies, generated output, and local configuration
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+.vercel/
+.env
+.env.*
+!.env.example
+*.log

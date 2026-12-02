@@ -19,7 +19,6 @@ The application includes a responsive React storefront, ten high-resolution cata
 | Document | Purpose |
 | --- | --- |
 | [Account Transfer Guide](docs/ACCOUNT_TRANSFER_GUIDE.md) | Future transfer of GitHub, Vercel, Atlas, Vercel Blob, Razorpay, domain, secrets, and operations |
-| [Local verification with Skills and REA](docs/LOCAL_VERIFICATION.md) | Repeatable app checks, isolated browser journeys, and built-artifact evidence using the sibling tool checkouts |
 
 ## Current production status
 
@@ -92,18 +91,15 @@ eat-one/
 └── README.md
 ```
 
-The repository root also tracks installed agent instructions and the design-skills reference as a Git submodule. Clone with `--recurse-submodules` if those references are needed.
-
 ## Local setup
 
 Requirements:
 
 - Node.js `22.13` or newer; Node 26 is currently tested.
 - npm.
-- Git submodules are optional for running the application.
 
 ```powershell
-git clone --recurse-submodules https://github.com/mrAbhimanyuVishwakarma/Eatone1.git
+git clone https://github.com/mrAbhimanyuVishwakarma/Eatone1.git
 cd Eatone1\eat-one
 npm ci
 node server/local-setup.mjs
@@ -249,7 +245,6 @@ The connected private Vercel Blob store provides durable product and payment-pro
 | `node tests/browser-purchase.mjs` | Run the browser purchase journey                     |
 | `npm run test:browser`            | Run both isolated browser journeys against the build |
 | `npm run verify`                  | Run API/catalog tests, build, and browser journeys    |
-| `npm run verify:tools`            | Verify local Skills inventory and inspect `dist/` with local REA |
 
 Browser tests use Playwright Core and an installed Chrome, Edge or Chromium. Set `CHROME_PATH` for a non-standard executable. They start and stop their own servers on ports 3100/3101 using temporary SQLite databases and test payments; they do not load `.env`. Build first when running browser tests directly. Screenshots and tool reports are written to the ignored `test-results/` directory.
 
@@ -284,7 +279,7 @@ Before accepting real orders:
 
 The visual system is an original EatOne implementation informed by the warm, playful direction of Chak Now and the catalog hierarchy of Anand Sweets. It does not copy their code, logos or checkout implementation.
 
-Reference captures and source research are stored under the repository-level `research/` directory. Public Instagram material was used only as brand/product evidence. Product claims were not inferred beyond supplied catalog information. The current website uses high-resolution catalog assets rather than low-resolution Instagram screenshots.
+The storefront ships its high-resolution catalog assets in `public/images/`. Raw research captures and design references are kept locally outside the tracked application.
 
 DM Sans and DM Serif Display are self-hosted under the SIL Open Font License.
 

@@ -247,7 +247,9 @@ The connected private Vercel Blob store provides durable product and payment-pro
 | `npm run test:browser`            | Run both isolated browser journeys against the build |
 | `npm run verify`                  | Run API/catalog tests, build, and browser journeys    |
 
-Browser tests use Playwright Core and an installed Chrome, Edge or Chromium. Set `CHROME_PATH` for a non-standard executable. They start and stop their own servers on ports 3100/3101 using temporary SQLite databases and test payments; they do not load `.env`. Build first when running browser tests directly. Screenshots and tool reports are written to the ignored `test-results/` directory.
+Browser tests use Playwright Core and an installed Chrome, Edge or Chromium. Set `CHROME_PATH` for a non-standard executable. They start and stop their own servers on ports 3100/3101 using temporary SQLite databases and test payments. Build first when running browser tests directly. Screenshots and tool reports are written to the ignored `test-results/` directory.
+
+`npm run test:api` supports an opt-in cloud check with `EATONE_CLOUD_VERIFY=1`, `MONGODB_URI`, and `BLOB_READ_WRITE_TOKEN` supplied to the process. It creates a unique Atlas test database and uploads synthetic private proof images. It removes the test collections and images when it finishes. The test records simulate admin confirmation and neither initiate nor reconcile a UPI transfer.
 
 ## Security model
 

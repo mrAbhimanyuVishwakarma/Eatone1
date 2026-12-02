@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T00:00:00+05:30",
+  "title": "Design System: EatOne",
+  "extensions": {
+    "colorMeta": {
+      "botanical-green": { "role": "primary", "displayName": "Botanical Green", "canonical": "#304b32", "tonalRamp": ["#142018", "#203323", "#304b32", "#49694b", "#6f8b70", "#9caf9c", "#cbd7ca", "#eef3ec"] },
+      "olive-action": { "role": "secondary", "displayName": "Olive Action", "canonical": "#81934f", "tonalRamp": ["#222916", "#3d4927", "#596a38", "#81934f", "#a0af72", "#bdc79a", "#dce2c6", "#f1f4e8"] },
+      "warm-cream": { "role": "neutral", "displayName": "Warm Cream", "canonical": "#fcf9f1", "tonalRamp": ["#292820", "#4a493e", "#6d6b5d", "#959284", "#bbb7a9", "#dad6ca", "#eeeae0", "#fcf9f1"] },
+      "sun-yellow": { "role": "tertiary", "displayName": "Sun Yellow", "canonical": "#f5df8b", "tonalRamp": ["#2e2913", "#51471f", "#79682e", "#a99042", "#ceb860", "#e4ce75", "#f5df8b", "#fbf3d4"] },
+      "soft-peach": { "role": "tertiary", "displayName": "Soft Peach", "canonical": "#f2dfcc", "tonalRamp": ["#2d241e", "#514037", "#745d50", "#9c7e6c", "#c2a18c", "#dcc0aa", "#f2dfcc", "#fbf2e9"] }
+    },
+    "typographyMeta": {
+      "hero": { "displayName": "Hero", "purpose": "Homepage-defining statement only." },
+      "display": { "displayName": "Display", "purpose": "Page banners and major section statements." },
+      "title": { "displayName": "Title", "purpose": "Product, panel, and editorial card names." },
+      "body": { "displayName": "Body", "purpose": "Descriptions, policy, help, and operational explanation." },
+      "label": { "displayName": "Label", "purpose": "Eyebrows, metadata, badges, and compact controls." }
+    },
+    "shadows": [
+      { "name": "quiet-float", "value": "0 10px 25px #304b3215", "purpose": "Dropdowns and other lightly floating controls." },
+      { "name": "editorial-lift", "value": "0 22px 50px #304b3217", "purpose": "Food imagery and editorial review highlights." },
+      { "name": "overlay-scrim", "value": "0 0 0 100vmax #1f2d2566", "purpose": "Conceptual overlay tone behind drawers and modal tasks." }
+    ],
+    "motion": [
+      { "name": "state", "value": "200ms ease", "purpose": "Color, background, and small transform state changes." },
+      { "name": "image", "value": "600ms ease", "purpose": "Subtle product-photo hover scale." },
+      { "name": "hero-drift", "value": "8s ease-in-out infinite", "purpose": "Slow decorative hero motion; disabled for reduced motion." }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "640px" },
+      { "name": "medium", "value": "800px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main action for checkout, forms, and high-confidence storefront calls to action.",
+      "html": "<button class=\"ds-btn-primary\">ADD TO BAG</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:16px 24px;border:1px solid #304b32;border-radius:4px;background:#304b32;color:#fffdf7;font:600 12px/1.3 'DM Sans',Arial,sans-serif;transition:background .2s,color .2s,transform .2s}.ds-btn-primary:hover{background:#49613a;transform:translateY(-2px)}.ds-btn-primary:focus-visible{outline:2px solid #778d47;outline-offset:4px}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary action that remains visibly actionable without competing with the primary path.",
+      "html": "<button class=\"ds-btn-outline\">VIEW DETAILS</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:12px 17px;border:1px solid #304b32;border-radius:4px;background:transparent;color:#304b32;font:600 11px/1.3 'DM Sans',Arial,sans-serif;transition:background .2s,color .2s}.ds-btn-outline:hover{background:#e8edda;color:#304b32}.ds-btn-outline:focus-visible{outline:2px solid #778d47;outline-offset:4px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Compact, explicit field for customer and owner task flows.",
+      "html": "<label class=\"ds-field\"><span>Email address</span><input type=\"email\" placeholder=\"you@example.com\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:8px;color:#304532;font:500 12px/1.4 'DM Sans',Arial,sans-serif}.ds-field input{width:100%;padding:12px 13px;border:1px solid #d2d9c6;border-radius:4px;background:#fffdf7;color:#304532;font:400 13px/1.4 'DM Sans',Arial,sans-serif}.ds-field input:focus-visible{outline:2px solid #778d47;outline-offset:2px}"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "description": "Category or state filter with a strongly legible selected state.",
+      "html": "<div class=\"ds-chip-row\"><button class=\"ds-chip\">All</button><button class=\"ds-chip ds-chip-selected\">Laddoos</button></div>",
+      "css": ".ds-chip-row{display:flex;gap:10px}.ds-chip{padding:9px 18px;border:1px solid #dce0ce;border-radius:999px;background:transparent;color:#304532;font:500 11px/1.3 'DM Sans',Arial,sans-serif}.ds-chip:hover{border-color:#81934f}.ds-chip:focus-visible{outline:2px solid #778d47;outline-offset:3px}.ds-chip-selected{border-color:#304b32;background:#304b32;color:#fff}"
+    },
+    {
+      "name": "Product Card",
+      "kind": "card",
+      "description": "Food-led merchandise primitive with editorial naming and a compact commercial scan line.",
+      "html": "<article class=\"ds-product\"><div class=\"ds-product-photo\"><span>BESTSELLER</span></div><small>LADDOOS · 250 G</small><h3>Multi Nutrition Laddoo</h3><p>Ingredient-led everyday nourishment.</p><div><strong>₹499</strong><button>ADD TO BAG</button></div></article>",
+      "css": ".ds-product{max-width:300px;color:#304532;font-family:'DM Sans',Arial,sans-serif}.ds-product-photo{position:relative;aspect-ratio:1;border-radius:7px;background:#eef0df}.ds-product-photo span{position:absolute;top:14px;left:14px;padding:6px 9px;background:#fcf9f1;font-size:8px;letter-spacing:1px}.ds-product>small{display:block;margin-top:16px;color:#59624f;font-size:10px;letter-spacing:.08em}.ds-product h3{margin:8px 0;font:400 25px/1.1 'DM Serif Display',Georgia,serif}.ds-product p{margin:0 0 16px;color:#59624f;font-size:11px;line-height:1.7}.ds-product>div:last-child{display:flex;align-items:center;justify-content:space-between}.ds-product strong{font-size:15px}.ds-product button{padding:5px 0;border:0;border-bottom:1px solid #6d805b;background:none;color:#304532;font-size:11px}.ds-product button:focus-visible{outline:2px solid #778d47;outline-offset:4px}"
+    },
+    {
+      "name": "Easy Order Panel",
+      "kind": "custom",
+      "description": "Homepage selector that adds verified live products directly to the real shopping bag.",
+      "html": "<section class=\"ds-quick-order\"><header><div><strong>Pack my box</strong><span>Mix & match favourites</span></div><small>Fresh batch</small></header><article><div><strong>Multi Nutrition Laddoo</strong><span>500 g · ₹699</span></div><div class=\"ds-stepper\"><button>−</button><output>1</output><button>+</button></div></article><div class=\"ds-summary\"><span>Grand total</span><strong>₹699</strong></div><button class=\"ds-checkout\">Continue to checkout</button></section>",
+      "css": ".ds-quick-order{width:390px;max-width:100%;padding:24px;border-radius:16px;background:#fffdf7;color:#304532;box-shadow:0 22px 60px #304b3218;font-family:'DM Sans',Arial,sans-serif}.ds-quick-order header,.ds-quick-order header>div,.ds-quick-order article,.ds-summary,.ds-stepper{display:flex}.ds-quick-order header{justify-content:space-between;gap:20px;margin-bottom:16px}.ds-quick-order header>div{flex-direction:column;gap:4px}.ds-quick-order header strong{font:400 19px/1.2 'DM Serif Display',Georgia,serif}.ds-quick-order header span,.ds-quick-order header small{color:#59624f;font-size:11px}.ds-quick-order article{align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #7d995f;border-radius:12px;background:#eef4e5}.ds-quick-order article>div:first-child{display:flex;flex-direction:column;gap:5px}.ds-quick-order article strong{font:400 15px/1.2 'DM Serif Display',Georgia,serif}.ds-quick-order article span{color:#59624f;font-size:10px}.ds-stepper{align-items:center;gap:9px}.ds-stepper button{width:32px;height:32px;border:1px solid #d9d7ca;border-radius:50%;background:#fffdf7;color:#304532}.ds-stepper button:last-child{background:#304b32;color:#fff}.ds-summary{justify-content:space-between;margin-top:14px;padding:16px;border-radius:12px;background:#faf7ef;font-size:13px}.ds-summary strong{color:#2b6a38}.ds-checkout{width:100%;min-height:48px;margin-top:14px;border:0;border-radius:4px;background:#304b32;color:#fff;font-weight:600}.ds-checkout:hover{background:#49613a}.ds-checkout:focus-visible,.ds-stepper button:focus-visible{outline:2px solid #778d47;outline-offset:3px}"
+    },
+    {
+      "name": "Service Health Card",
+      "kind": "custom",
+      "description": "Admin status primitive that combines written state, icon color, and operational explanation.",
+      "html": "<article class=\"ds-health\"><div><span class=\"ds-health-icon\">✓</span><span class=\"ds-health-pill\">HEALTHY</span></div><strong>Database</strong><p>Production connection is available.</p></article>",
+      "css": ".ds-health{max-width:280px;padding:17px;border:1px solid #dce0ce;border-radius:6px;background:#fffdf7;color:#304532;font-family:'DM Sans',Arial,sans-serif}.ds-health>div{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}.ds-health-icon{display:grid;width:34px;height:34px;place-items:center;border-radius:50%;background:#dcebdc;color:#276b35}.ds-health-pill{padding:5px 8px;border:1px solid #dce0ce;border-radius:999px;font-size:8px;letter-spacing:.5px}.ds-health strong{font-size:12px}.ds-health p{margin:7px 0 0;color:#59624f;font-size:10px;line-height:1.55}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Botanical Pantry",
+    "overview": "EatOne feels like a carefully arranged pantry photographed in soft daylight: warm rather than stark, ingredient-led rather than clinical, and composed without becoming precious. Editorial serif headlines create appetite and personality, while compact sans-serif labels keep commerce, account, checkout, and admin tasks precise. The public storefront may use playful circular crops and sun-warmed accents; operational surfaces reuse the identity with flatter, denser structures.",
+    "keyCharacteristics": ["Warm cream canvas with deep botanical green as the stable anchor.", "Food photography is the visual lead; ornament frames it rather than competing with it.", "The supplied EatOne logo is the canonical brand signature and is never rebuilt from live text.", "Expressive serif display type paired with compact, highly legible sans-serif utility text.", "Soft geometry with practical corners and generous food-led circles.", "Quiet borders and restrained shadows.", "Responsive hierarchy with deliberate browse rows."],
+    "rules": [
+      { "name": "The Green Anchor Rule", "body": "Every screen should retain a clear botanical-green anchor, but large green fills are reserved for primary action, announcements, and selected state.", "section": "colors" },
+      { "name": "The Accent Ration Rule", "body": "Yellow and peach are seasoning, not structure; do not use both as competing calls to action on one screen.", "section": "colors" },
+      { "name": "The Two-Voice Rule", "body": "Serif names the thing and creates appetite; sans serif explains, prices, filters, validates, and operates it.", "section": "typography" },
+      { "name": "The Legibility Floor Rule", "body": "Functional copy, navigation, status, and form guidance must remain at least 11px in the shipped CSS and must pass contrast checks; decorative microtype may never carry essential meaning alone.", "section": "typography" },
+      { "name": "The Complete Food Rule", "body": "Editorial food images preserve the full supplied composition. Forced zoom and arbitrary top or bottom cropping are not part of the system; tight crops are reserved for compact thumbnails where the product stays identifiable.", "section": "components" },
+      { "name": "The Flat-by-Default Rule", "body": "A border or tonal shift should solve separation before a shadow is introduced.", "section": "elevation" }
+    ],
+    "dos": ["Do let real food imagery carry the emotional weight of storefront screens.", "Do preserve the serif/sans division between expressive naming and operational explanation.", "Do preserve visible focus, reduced-motion behavior, readable functional text, and non-color status labels."],
+    "donts": ["Don't introduce cold white/blue SaaS styling, neon gradients, glass panels, or generic dashboard aesthetics.", "Don't turn every section into an elevated rounded card or every label into a pill.", "Don't use unverified health, nutrition, customer, licence, delivery, or payment claims as design copy."]
+  }
+}

@@ -211,8 +211,7 @@ export default function App() {
       </div>
       <header>
         <Link to="/" className="logo" aria-label="EatOne home">
-          Eat<span>One</span>
-          <i>good food. good mood.</i>
+          <img src="/images/eatone-logo.png" alt="EatOne — Healthy Delight Everyday" />
         </Link>
         <nav aria-label="Main navigation">
           <Link className={pathname === "/shop" ? "active" : ""} to="/shop">
@@ -852,9 +851,8 @@ function Footer() {
     <footer>
       <div className="footer-top">
         <div className="footer-brand">
-          <Link className="logo" to="/">
-            Eat<span>One</span>
-            <i>good food. good mood.</i>
+          <Link className="logo" to="/" aria-label="EatOne home">
+            <img src="/images/eatone-logo.png" alt="EatOne — Healthy Delight Everyday" />
           </Link>
           <p>
             A little crunch. A lot of joy.

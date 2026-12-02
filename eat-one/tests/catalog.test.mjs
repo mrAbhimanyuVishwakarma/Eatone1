@@ -13,7 +13,7 @@ const root = path.resolve(import.meta.dirname, "..");
 test("catalog import preserves owner edits, sold stock and store settings", async () => {
   const temp = await mkdtemp(path.join(tmpdir(), "eatone-catalog-"));
   const file = path.join(temp, "catalog.sqlite");
-  const env = { ...process.env, DATABASE_URL: "", SQLITE_PATH: file };
+  const env = { ...process.env, MONGODB_URI: "", DATABASE_URL: "", SQLITE_PATH: file };
   const seed = () =>
     exec(process.execPath, ["server/import-eatone-products.mjs"], {
       cwd: root,
@@ -70,7 +70,7 @@ test("catalog import preserves owner edits, sold stock and store settings", asyn
 test("a failed catalog import rolls back all newly inserted products", async () => {
   const temp = await mkdtemp(path.join(tmpdir(), "eatone-catalog-rollback-"));
   const file = path.join(temp, "catalog.sqlite");
-  const env = { ...process.env, DATABASE_URL: "", SQLITE_PATH: file };
+  const env = { ...process.env, MONGODB_URI: "", DATABASE_URL: "", SQLITE_PATH: file };
   let db;
   try {
     await exec(

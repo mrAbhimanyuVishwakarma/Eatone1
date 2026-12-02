@@ -8,11 +8,48 @@ import {
   Instagram,
   Check,
   MapPin,
+  Minus,
+  Plus,
+  ShoppingBag,
 } from "lucide-react";
 import { Link, ProductCard, useStore } from "./App";
-import { api } from "./api";
+import { api, money } from "./api";
 export function Home() {
-  const { products } = useStore();
+  const { products, cart, setCart, toast } = useStore();
+  const quickProducts = products
+    .filter((product) => product.category === "Nutrition laddoos" && product.stock > 0)
+    .slice(0, 3);
+  const quickRows = quickProducts.map((product) => ({
+    product,
+    quantity: cart.find((item) => item.id === product.id)?.quantity || 0,
+  }));
+  const quickTotal = quickRows.reduce(
+    (sum, row) => sum + row.product.price * row.quantity,
+    0,
+  );
+  const quickWeight = quickRows.reduce(
+    (sum, row) => sum + (Number.parseInt(row.product.weight, 10) || 0) * row.quantity,
+    0,
+  );
+  function changeQuickProduct(product, change) {
+    setCart((current) => {
+      const existing = current.find((item) => item.id === product.id);
+      const nextQuantity = Math.max(
+        0,
+        Math.min(product.stock, (existing?.quantity || 0) + change),
+      );
+      if (nextQuantity === (existing?.quantity || 0)) {
+        if (change > 0) toast("That’s all the stock available right now.");
+        return current;
+      }
+      if (!nextQuantity) return current.filter((item) => item.id !== product.id);
+      if (existing)
+        return current.map((item) =>
+          item.id === product.id ? { ...item, quantity: nextQuantity } : item,
+        );
+      return [...current, { id: product.id, quantity: nextQuantity }];
+    });
+  }
   return (
     <>
       <section className="hero">
@@ -21,24 +58,76 @@ export function Home() {
             <span /> BIG ON TASTE. MINDFUL BY NATURE.
           </div>
           <h1>
-            A little crunch.
-            <br />A whole lot
+            One laddoo.
+            <br />A daily dose
             <br />
-            of <em>happy.</em>
-            <span className="hero-spark">✳</span>
+            of <em>goodness.</em>
           </h1>
           <p>
-            For the busy mornings, the chai breaks,
-            <br className="desktop" /> and all the little cravings in between.
-            <br />
-            Meet your new feel-good snack ritual.
+            Thoughtfully made with nuts, seeds, dates and familiar ingredients.
+            <br className="desktop" /> Build a box from the live EatOne pantry and
+            order in a few easy steps.
           </p>
-          <Link className="button" to="/shop">
-            Find your happy snack <ArrowUpRight size={19} />
-          </Link>
-          <div className="hero-note">
-            <Leaf size={18} />
-            <span>Thoughtful ingredients. Everyday joy.</span>
+          <div className="hero-trust-row" aria-label="EatOne product qualities">
+            <span><Leaf size={14} /> Ingredient details</span>
+            <span><Package size={14} /> Live availability</span>
+            <span><Heart size={14} /> Handcrafted batches</span>
+          </div>
+          <div className="quick-order" aria-label="Easy order">
+          <div className="quick-order-head">
+            <div>
+              <strong>Pack my box</strong>
+              <span>Mix & match favourites</span>
+            </div>
+            <span><Leaf size={13} /> Fresh batch</span>
+          </div>
+          {quickRows.length ? (
+            <>
+              <div className="quick-order-products">
+                {quickRows.map(({ product, quantity }) => (
+                  <article className={quantity ? "selected" : ""} key={product.id}>
+                    <img src={product.image} alt="" />
+                    <div className="quick-product-copy">
+                      <strong>{product.name}</strong>
+                      <span>{product.weight} · {money(product.price)}</span>
+                    </div>
+                    <div className="quick-stepper" aria-label={`${product.name} quantity`}>
+                      <button type="button" onClick={() => changeQuickProduct(product, -1)} disabled={!quantity} aria-label={`Remove one ${product.name}`}><Minus size={15} /></button>
+                      <output aria-live="polite">{quantity}</output>
+                      <button type="button" onClick={() => changeQuickProduct(product, 1)} disabled={quantity >= product.stock} aria-label={`Add one ${product.name}`}><Plus size={15} /></button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <div className="quick-order-summary">
+                <div><span>Your box</span><small>Live preview</small></div>
+                {quickRows.filter((row) => row.quantity).map((row) => (
+                  <div key={row.product.id}>
+                    <span>{row.product.name} × {row.quantity}</span>
+                    <span>{money(row.product.price * row.quantity)}</span>
+                  </div>
+                ))}
+                {!quickTotal && <p>Add at least one pack to begin.</p>}
+                <div><span>Total weight</span><span>{quickWeight ? `${quickWeight / 1000} kg` : "0 g"}</span></div>
+                <div className="quick-total"><strong>Grand total</strong><strong>{money(quickTotal)}</strong></div>
+              </div>
+              {quickTotal ? (
+                <Link className="button quick-order-cta" to="/checkout">
+                  <ShoppingBag size={16} /> Continue to checkout
+                </Link>
+              ) : (
+                <button className="button quick-order-cta" type="button" disabled>
+                  <ShoppingBag size={16} /> Select a pack to continue
+                </button>
+              )}
+              <small className="quick-order-note">Secure checkout · Shipping calculated from your delivery address</small>
+            </>
+          ) : (
+            <div className="quick-order-empty">
+              <p>Fresh laddoo packs are being added to the pantry.</p>
+              <Link className="text-link" to="/shop">Browse all snacks <ArrowUpRight size={15} /></Link>
+            </div>
+          )}
           </div>
         </div>
         <div className="hero-art">
@@ -70,12 +159,7 @@ export function Home() {
             <br />
             little pick-me-up{" "}
             <svg width="55" height="45" viewBox="0 0 55 45" aria-hidden="true">
-              <path
-                d="M4 5q40-8 39 30m-9-9 10 11 6-14"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
+              <path d="M4 5q40-8 39 30m-9-9 10 11 6-14" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </svg>
           </div>
         </div>

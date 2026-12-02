@@ -114,6 +114,9 @@ export function Admin() {
   return (
     <section className="admin-layout">
       <aside className="admin-sidebar">
+        <a className="admin-brand" href="/" aria-label="Visit EatOne storefront">
+          <img src="/images/eatone-logo.png" alt="EatOne — Healthy Delight Everyday" />
+        </a>
         <span className="eyebrow">BEHIND THE GOODNESS</span>
         <h2>EatOne studio.</h2>
         <p>A little care for your store.</p>

@@ -7,6 +7,9 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
+const cloudVerification = process.env.EATONE_CLOUD_VERIFY === "1";
+const scratchDatabase = cloudVerification ? `eo_v_${randomUUID().replaceAll("-", "")}` : null;
+const proofPaths = new Set();
 let server, temp, adminCookie, userCookie, otherCookie, productId, orderId;
 const base = "http://127.0.0.1:3099";
 async function req(route, { method = "GET", body, cookie } = {}) {
@@ -26,17 +29,22 @@ async function req(route, { method = "GET", body, cookie } = {}) {
   };
 }
 before(async () => {
+  if (cloudVerification && (!process.env.MONGODB_URI || !process.env.BLOB_READ_WRITE_TOKEN)) {
+    throw new Error("Cloud verification requires configured Atlas and Blob credentials.");
+  }
   temp = await mkdtemp(path.join(tmpdir(), "eatone-test-"));
   const env = {
     ...process.env,
     NODE_ENV: "development",
+    VERCEL: "",
     PORT: "3099",
     HOST: "127.0.0.1",
     DATABASE_URL: "",
-    MONGODB_URI: "",
+    MONGODB_URI: cloudVerification ? process.env.MONGODB_URI : "",
+    MONGODB_DATABASE: scratchDatabase || "",
     SQLITE_PATH: path.join(temp, "test.sqlite"),
     PAYMENTS_MODE: "upi_manual",
-    BLOB_READ_WRITE_TOKEN: "synthetic-test-token",
+    BLOB_READ_WRITE_TOKEN: cloudVerification ? process.env.BLOB_READ_WRITE_TOKEN : "synthetic-test-token",
     ADMIN_EMAIL: "admin@test.example",
     ADMIN_PASSWORD: "AnAdminTestPassword!2026",
   };
@@ -50,13 +58,16 @@ before(async () => {
     );
   });
   // Simulate a database created before coupons were available.
-  const legacy = new DatabaseSync(env.SQLITE_PATH);
-  try {
-    legacy.exec("ALTER TABLE orders DROP COLUMN coupon_code; ALTER TABLE orders DROP COLUMN discount;");
-  } finally {
-    legacy.close();
+  if (!cloudVerification) {
+    const legacy = new DatabaseSync(env.SQLITE_PATH);
+    try {
+      legacy.exec("ALTER TABLE orders DROP COLUMN coupon_code; ALTER TABLE orders DROP COLUMN discount;");
+    } finally {
+      legacy.close();
+    }
   }
-  server = spawn(process.execPath, ["--experimental-loader", "./tests/helpers/blob-test-loader.mjs", "server/index.mjs"], {
+  const loaderArgs = cloudVerification ? [] : ["--experimental-loader", "./tests/helpers/blob-test-loader.mjs"];
+  server = spawn(process.execPath, [...loaderArgs, "server/index.mjs"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -81,11 +92,32 @@ before(async () => {
   });
 });
 after(async () => {
-  if (server) {
+  if (server && server.exitCode === null && server.signalCode === null) {
     server.kill();
     await new Promise((r) => server.once("exit", r));
   }
-  await rm(temp, { recursive: true, force: true });
+  if (temp) await rm(temp, { recursive: true, force: true });
+  if (!scratchDatabase) return;
+  try {
+    if (proofPaths.size) {
+      const { del } = await import("@vercel/blob");
+      await del([...proofPaths]);
+    }
+  } finally {
+    assert.match(scratchDatabase, /^eo_v_[a-f0-9]{32}$/);
+    assert.notEqual(scratchDatabase, process.env.MONGODB_DATABASE);
+    if (process.env.MONGODB_URI) {
+      const { MongoClient } = await import("mongodb");
+      const client = await new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 }).connect();
+      try {
+        const db = client.db(scratchDatabase);
+        const collections = await db.listCollections({}, { nameOnly: true }).toArray();
+        await Promise.all(collections.map(({ name }) => db.collection(name).drop()));
+      } finally {
+        await client.close();
+      }
+    }
+  }
 });
 test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", async () => {
   assert.equal((await req("/products")).data.products.length, 0);
@@ -291,7 +323,10 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
   assert.equal((await oversized.json()).error, imageUploadSizeError);
   const firstProof = await submitProof(guestCookie, "TESTREF01");
   assert.equal(firstProof.status, 200);
-  assert.equal((await firstProof.json()).order.payment_status, "awaiting_verification");
+  const firstSubmission = (await firstProof.json()).order;
+  assert.match(firstSubmission.provider_order_id, /^payment-proofs\/[a-f0-9-]+\.png$/);
+  proofPaths.add(firstSubmission.provider_order_id);
+  assert.equal(firstSubmission.payment_status, "awaiting_verification");
   const imageUrl = `${base}/api${adminOrderRoute}/payment-proof-file`;
   assert.equal((await fetch(imageUrl, { headers: { Cookie: userCookie } })).status, 403);
   const proofImage = await fetch(imageUrl, { headers: { Cookie: adminCookie } });
@@ -300,7 +335,11 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
   assert.deepEqual(Buffer.from(await proofImage.arrayBuffer()), png);
   assert.equal((await fulfil()).status, 409);
   assert.equal((await review("reject")).status, 200);
-  assert.equal((await submitProof(guestCookie, "TESTREF02")).status, 200);
+  const retriedProof = await submitProof(guestCookie, "TESTREF02");
+  assert.equal(retriedProof.status, 200);
+  const retrySubmission = (await retriedProof.json()).order;
+  assert.match(retrySubmission.provider_order_id, /^payment-proofs\/[a-f0-9-]+\.png$/);
+  proofPaths.add(retrySubmission.provider_order_id);
   assert.equal((await review("verify")).status, 200);
   assert.equal((await req("/guest/orders", { cookie: guestCookie })).data.orders[0].payment_status, "paid");
   assert.equal((await fulfil()).status, 200);

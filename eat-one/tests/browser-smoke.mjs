@@ -13,12 +13,24 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(store.base);
-  await page.getByRole("heading", { name: /A little crunch/ }).waitFor();
+  await page.getByRole("heading", { name: /One laddoo/ }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: "test-results/home-desktop.png",
     fullPage: true,
   });
+  await page
+    .getByRole("button", { name: /^Add one / })
+    .first()
+    .click();
+  await page
+    .getByRole("link", { name: "Continue to checkout", exact: true })
+    .waitFor();
+  assert.match(
+    await page.locator(".quick-total").innerText(),
+    /₹[1-9]/,
+    "Easy order total should update after selecting a pack",
+  );
   for (const route of [
     "/shop",
     "/login",
@@ -32,11 +44,26 @@ try {
     assert.equal(response.status(), 200, route);
     await page.locator("main").waitFor();
     assert.ok(await page.locator("main").innerText(), `Empty route ${route}`);
+    if (route === "/journal") {
+      const journalImages = page.locator(".journal-grid img");
+      assert.equal(await journalImages.count(), 3, "Journal should show three images");
+      for (let index = 0; index < 3; index += 1) {
+        const box = await journalImages.nth(index).boundingBox();
+        assert.ok(
+          box && Math.abs(box.width - box.height) <= 2,
+          `Journal image ${index + 1} should preserve its square composition`,
+        );
+      }
+      await page.screenshot({
+        path: "test-results/journal-desktop.png",
+        fullPage: true,
+      });
+    }
     console.log("Rendered", route);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(store.base);
-  await page.getByRole("heading", { name: /A little crunch/ }).waitFor();
+  await page.getByRole("heading", { name: /One laddoo/ }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: "test-results/home-mobile.png",

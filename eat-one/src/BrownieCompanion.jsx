@@ -29,6 +29,7 @@ const MUNCH_VERBS = ["Munching", "Nibbling", "Loving", "Tasting", "Enjoying"];
 export default function BrownieCompanion() {
   const { products, cart, user } = useStore();
   const [dismissState, setDismissState] = useState(readDismissState);
+  const [ready, setReady] = useState(false);
   const [, setTick] = useState(0);
   const [munching, setMunching] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -81,8 +82,14 @@ export default function BrownieCompanion() {
     prevCartCount.current = total;
   }, [cart, products]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(true), 15_000);
+    return () => clearTimeout(timer);
+  }, []);
+
   const isAdmin = user?.role === "admin";
   const isHidden =
+    !ready ||
     isAdmin ||
     dismissState.permanent ||
     dismissState.count >= 3 ||

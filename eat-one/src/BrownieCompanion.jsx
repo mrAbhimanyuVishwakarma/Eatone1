@@ -219,20 +219,13 @@ export default function BrownieCompanion() {
         >
           <X size={12} />
         </button>
-        <a
-          href="https://watertrackerbrownie.vercel.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="brownie-link"
-          aria-label="Meet Brownie from Water Tracker — opens in a new tab"
-          title="Click to visit Water Tracker Brownie!"
-        >
+        <div className="brownie-character">
           <img
             src={sprite}
             alt="Brownie character exploring EatOne"
             style={{ transform: `scaleX(${facing})` }}
           />
-        </a>
+        </div>
       </div>
     </div>
   );

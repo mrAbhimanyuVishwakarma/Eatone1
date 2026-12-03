@@ -683,9 +683,27 @@ function Product({ slug }) {
             {tab === "ingredients" ? (
               <>
                 <h3>What goes into your snack</h3>
-                <p>{p.ingredients}</p>
+                <ul className="detail-points">
+                  {String(p.ingredients || "")
+                    .split(/[\n,]+/)
+                    .map((s) => s.trim().replace(/\.$/, ""))
+                    .filter(Boolean)
+                    .map((item, idx) => (
+                      <li key={idx}>
+                        {item.charAt(0).toUpperCase() + item.slice(1)}
+                      </li>
+                    ))}
+                </ul>
                 <strong>Allergen information</strong>
-                <p>{p.allergens}</p>
+                <ul className="detail-points">
+                  {String(p.allergens || "")
+                    .split(/\n+|(?<=\.)\s+/)
+                    .map((s) => s.trim().replace(/\.$/, ""))
+                    .filter(Boolean)
+                    .map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                </ul>
               </>
             ) : tab === "nutrition" ? (
               <>

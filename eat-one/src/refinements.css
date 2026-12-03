@@ -1118,3 +1118,13 @@ header nav.mobile-nav {
     max-width: 100%;
   }
 }
+
+.detail-points {
+  margin: 10px 0 18px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  color: #536047;
+  font-size: 14px;
+  line-height: 1.6;
+}

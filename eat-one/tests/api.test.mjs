@@ -580,4 +580,42 @@ test("password reset via 6-digit email OTP enforces attempt limits and revokes o
     ).status,
     200,
   );
+
+  // Admin account can also reset via OTP while preserving admin role
+  const adminEmail = "admin@test.example";
+  assert.equal(
+    (
+      await req("/auth/forgot-password", {
+        method: "POST",
+        body: { email: adminEmail },
+      })
+    ).status,
+    200,
+  );
+  sent = await readOutbox();
+  const adminOtp = sent.findLast((x) => x.to === adminEmail)?.otp;
+  assert.match(adminOtp || "", /^\d{6}$/);
+  assert.equal(
+    (
+      await req("/auth/reset-password", {
+        method: "POST",
+        body: {
+          email: adminEmail,
+          otp: adminOtp,
+          password: "AdminResetPassword!2026",
+        },
+      })
+    ).status,
+    200,
+  );
+  const adminLogin = await req("/auth/login", {
+    method: "POST",
+    body: { email: adminEmail, password: "AdminResetPassword!2026" },
+  });
+  assert.equal(adminLogin.status, 200);
+  assert.equal(adminLogin.data.user.role, "admin");
+  assert.equal(
+    (await req("/admin/orders", { cookie: adminLogin.cookie })).status,
+    200,
+  );
 });

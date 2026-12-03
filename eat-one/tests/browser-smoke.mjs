@@ -13,7 +13,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(store.base);
-  await page.getByRole("heading", { name: /One laddoo/ }).waitFor();
+  await page.getByRole("heading", { name: /One laddoo/i }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: "test-results/home-desktop.png",
@@ -63,7 +63,7 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(store.base);
-  await page.getByRole("heading", { name: /One laddoo/ }).waitFor();
+  await page.getByRole("heading", { name: /One laddoo/i }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: "test-results/home-mobile.png",

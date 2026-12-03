@@ -16,10 +16,26 @@ export default function BrownieCompanion() {
   const [moving, setMoving] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [facing, setFacing] = useState(-1);
-  const [pos, setPos] = useState(() => ({
-    x: typeof window !== "undefined" ? Math.max(24, window.innerWidth - 130) : 900,
-    y: typeof window !== "undefined" ? Math.max(96, window.innerHeight - 130) : 520,
-  }));
+  const clampPos = (x, y) => {
+    const w = typeof window !== "undefined" ? Math.max(320, window.innerWidth) : 1200;
+    const h = typeof window !== "undefined" ? Math.max(320, window.innerHeight) : 800;
+    const mobile = w <= 640;
+    const minX = 16;
+    const maxX = Math.max(minX, w - (mobile ? 88 : 116));
+    const minY = mobile ? Math.round(h * 0.45) : 92;
+    const maxY = Math.max(minY, h - (mobile ? 96 : 120));
+    return {
+      x: Math.min(maxX, Math.max(minX, Math.round(x))),
+      y: Math.min(maxY, Math.max(minY, Math.round(y))),
+    };
+  };
+
+  const [pos, setPos] = useState(() =>
+    clampPos(
+      typeof window !== "undefined" ? window.innerWidth - 130 : 900,
+      typeof window !== "undefined" ? window.innerHeight - 130 : 520,
+    ),
+  );
   const [snack, setSnack] = useState(null);
   const posRef = useRef(pos);
   const prevCartCount = useRef(cart.reduce((s, i) => s + i.quantity, 0));
@@ -57,23 +73,37 @@ export default function BrownieCompanion() {
     const move = () => {
       const w = Math.max(320, window.innerWidth);
       const h = Math.max(320, window.innerHeight);
-      const nextX = Math.round(24 + Math.random() * Math.max(40, w - 150));
-      const nextY = Math.round(92 + Math.random() * Math.max(40, h - 200));
-      setFacing(nextX < posRef.current.x ? -1 : 1);
-      posRef.current = { x: nextX, y: nextY };
+      const mobile = w <= 640;
+      const minY = mobile ? Math.round(h * 0.45) : 92;
+      const maxX = Math.max(20, w - (mobile ? 88 : 116));
+      const maxY = Math.max(minY, h - (mobile ? 96 : 120));
+      const next = clampPos(
+        16 + Math.random() * Math.max(32, maxX - 16),
+        minY + Math.random() * Math.max(32, maxY - minY),
+      );
+      setFacing(next.x < posRef.current.x ? -1 : 1);
+      posRef.current = next;
       setMoving(true);
-      setPos({ x: nextX, y: nextY });
+      setPos(next);
       setTimeout(() => {
         setMoving(false);
         pickSnack();
       }, 3100);
     };
 
+    const onResize = () => {
+      const clamped = clampPos(posRef.current.x, posRef.current.y);
+      posRef.current = clamped;
+      setPos(clamped);
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+
     const initial = setTimeout(() => pickSnack(), 1500);
     const roamTimer = setInterval(move, 8500);
     return () => {
       clearTimeout(initial);
       clearInterval(roamTimer);
+      window.removeEventListener("resize", onResize);
     };
   }, [hovered, products.length]);
 

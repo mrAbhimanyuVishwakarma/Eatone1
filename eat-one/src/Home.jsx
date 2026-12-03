@@ -197,12 +197,16 @@ export function Home() {
         <div className="hero-art">
           <div className="art-orbit orbit-one" />
           <div className="art-orbit orbit-two" />
-          <div className="hero-food">
+          <Link
+            to="/product/granola-for-healthy-breakfast"
+            className="hero-food"
+            aria-label="View Weight-Management Granola"
+          >
             <img
               src="/images/products/granola.png"
               alt="Granola with oats, nuts, seeds and raisins, ready for a happy snack break"
             />
-          </div>
+          </Link>
           <span className="hero-sticker">
             small bites.
             <br />

@@ -304,25 +304,32 @@ export default function App() {
             {mobile ? <X /> : <Menu />}
           </button>
         </div>
+        {mobile && (
+          <nav className="mobile-nav">
+            {[
+              ["Shop all", "/shop"],
+              ["Our story", "/our-story"],
+              ["The snack journal", "/journal"],
+              ["FAQ", "/faq"],
+              ["Track order", "/track-order"],
+              ["Your account", user ? "/account" : "/login"],
+              ["Wishlist", "/wishlist"],
+              ...(user?.role === "admin" ? [["Admin dashboard", "/admin"]] : []),
+            ].map(([l, to]) => (
+              <Link key={to} to={to}>
+                {l}
+                <ArrowUpRight size={18} />
+              </Link>
+            ))}
+          </nav>
+        )}
       </header>
       {mobile && (
-        <nav className="mobile-nav">
-          {[
-            ["Shop all", "/shop"],
-            ["Our story", "/our-story"],
-            ["The snack journal", "/journal"],
-            ["FAQ", "/faq"],
-            ["Track order", "/track-order"],
-            ["Your account", user ? "/account" : "/login"],
-            ["Wishlist", "/wishlist"],
-            ...(user?.role === "admin" ? [["Admin dashboard", "/admin"]] : []),
-          ].map(([l, to]) => (
-            <Link key={to} to={to}>
-              {l}
-              <ArrowUpRight size={18} />
-            </Link>
-          ))}
-        </nav>
+        <div
+          className="mobile-nav-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobile(false)}
+        />
       )}
       <main id="main">
         {loading ? (

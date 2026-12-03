@@ -125,13 +125,11 @@ export default function BrownieCompanion() {
     if (peeking) {
       hasPeekedRef.current = true;
       if (hovered) return;
-      const stayMs = 5_000 + Math.random() * 5_000;
+      const stayMs = 10_000 + Math.random() * 5_000;
       const timer = setTimeout(() => setPeeking(false), stayMs);
       return () => clearTimeout(timer);
     }
-    const waitMs = hasPeekedRef.current
-      ? 15_000 + Math.random() * 15_000
-      : 15_000;
+    const waitMs = 10_000 + Math.random() * 5_000;
     const timer = setTimeout(() => {
       pickSnack();
       setPeeking(true);

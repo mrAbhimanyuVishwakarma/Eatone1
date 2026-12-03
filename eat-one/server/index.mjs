@@ -397,6 +397,52 @@ app.put("/api/address", requireUser, async (req, res) => {
   );
   res.json({ address: a });
 });
+function cartItemsValue(raw) {
+  if (!Array.isArray(raw)) throw fail("Cart items must be an array.");
+  if (raw.length > 30) throw fail("Cart cannot exceed 30 items.");
+  const seen = new Map();
+  for (const x of raw) {
+    if (!x || typeof x !== "object") throw fail("Invalid cart item.");
+    const id = str(x.id, "Product", 1, 80);
+    const weight = x.weight ? str(x.weight, "Pack size", 1, 50) : "";
+    const quantity = int(x.quantity, "Quantity", 1, 20);
+    const key = `${id}::${normWeight(weight)}`;
+    const prev = seen.get(key);
+    seen.set(key, {
+      id,
+      ...(weight ? { weight } : {}),
+      quantity: Math.min(20, (prev ? prev.quantity : 0) + quantity),
+    });
+  }
+  return [...seen.values()];
+}
+app.get("/api/cart", requireUser, async (req, res) => {
+  const [row] = await query("SELECT items FROM carts WHERE user_id=?", [
+    req.user.id,
+  ]);
+  let items = [];
+  if (row?.items) {
+    try {
+      const parsed = JSON.parse(row.items);
+      if (Array.isArray(parsed)) items = parsed;
+    } catch {
+      items = [];
+    }
+  }
+  res.json({ items });
+});
+app.put("/api/cart", requireUser, async (req, res) => {
+  const items = cartItemsValue(req.body?.items);
+  await query(
+    "INSERT INTO carts(user_id,items,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET items=excluded.items, updated_at=excluded.updated_at",
+    [req.user.id, JSON.stringify(items), now()],
+  );
+  res.json({ items });
+});
+app.delete("/api/cart", requireUser, async (req, res) => {
+  await query("DELETE FROM carts WHERE user_id=?", [req.user.id]);
+  res.json({ ok: true });
+});
 async function orderHistory(ownerId) {
   await expireAbandonedOrders();
   return (await query(

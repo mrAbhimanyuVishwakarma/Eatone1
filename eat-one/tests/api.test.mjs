@@ -413,3 +413,78 @@ test("cross-origin mutations are rejected", async () => {
   });
   assert.equal(r.status, 403);
 });
+test("carts are isolated per authenticated user and reject unauthenticated access", async () => {
+  assert.equal((await req("/cart")).status, 401);
+  assert.equal(
+    (await req("/cart", { method: "PUT", body: { items: [{ id: "p1", quantity: 1 }] } })).status,
+    401,
+  );
+  assert.equal((await req("/cart", { method: "DELETE" })).status, 401);
+
+  const userA = await req("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Cart User A",
+      email: "carta@test.example",
+      password: "CartPasswordA!2026",
+    },
+  });
+  assert.equal(userA.status, 201);
+  const cookieA = userA.cookie;
+
+  const userB = await req("/auth/register", {
+    method: "POST",
+    body: {
+      name: "Cart User B",
+      email: "cartb@test.example",
+      password: "CartPasswordB!2026",
+    },
+  });
+  assert.equal(userB.status, 201);
+  const cookieB = userB.cookie;
+
+  assert.deepEqual((await req("/cart", { cookie: cookieA })).data.items, []);
+  assert.deepEqual((await req("/cart", { cookie: cookieB })).data.items, []);
+
+  const putA = await req("/cart", {
+    method: "PUT",
+    cookie: cookieA,
+    body: { items: [{ id: "makhana-1", weight: "100g", quantity: 2 }] },
+  });
+  assert.equal(putA.status, 200);
+  assert.deepEqual(putA.data.items, [{ id: "makhana-1", weight: "100g", quantity: 2 }]);
+
+  // User B still sees only their own empty cart
+  assert.deepEqual((await req("/cart", { cookie: cookieB })).data.items, []);
+
+  const putB = await req("/cart", {
+    method: "PUT",
+    cookie: cookieB,
+    body: { items: [{ id: "brownie-1", weight: "250g", quantity: 1 }] },
+  });
+  assert.equal(putB.status, 200);
+
+  // User A's cart is unaffected by User B's updates
+  assert.deepEqual((await req("/cart", { cookie: cookieA })).data.items, [
+    { id: "makhana-1", weight: "100g", quantity: 2 },
+  ]);
+
+  // Invalid cart payloads are rejected
+  assert.equal(
+    (
+      await req("/cart", {
+        method: "PUT",
+        cookie: cookieA,
+        body: { items: [{ id: "makhana-1", quantity: 25 }] },
+      })
+    ).status,
+    400,
+  );
+
+  // Deleting User A's cart does not affect User B's cart
+  assert.equal((await req("/cart", { method: "DELETE", cookie: cookieA })).status, 200);
+  assert.deepEqual((await req("/cart", { cookie: cookieA })).data.items, []);
+  assert.deepEqual((await req("/cart", { cookie: cookieB })).data.items, [
+    { id: "brownie-1", weight: "250g", quantity: 1 },
+  ]);
+});

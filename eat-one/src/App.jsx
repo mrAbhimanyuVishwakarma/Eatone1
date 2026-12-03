@@ -1,4 +1,4 @@
-import React, { useState, useEffect, createContext, useContext } from "react";
+import React, { useState, useEffect, useRef, createContext, useContext } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -17,6 +17,7 @@ import {
   Instagram,
   MapPin,
   Sparkles,
+  LogOut,
 } from "lucide-react";
 import { api, money } from "./api";
 import { Admin } from "./Admin";
@@ -52,6 +53,46 @@ export function resolveVariant(p, weight) {
 }
 export function cartItemKey(item) {
   return `${item.id}::${String(item.weight || "").trim().toLowerCase().replace(/\s+/g, "")}`;
+}
+const GUEST_CART_KEY = "eatone-cart-guest";
+function sanitizeCartList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (i) =>
+        i &&
+        typeof i.id === "string" &&
+        Number.isInteger(i.quantity) &&
+        i.quantity > 0,
+    )
+    .map((i) => ({
+      id: i.id,
+      quantity: Math.min(20, i.quantity),
+      ...(typeof i.weight === "string" && i.weight ? { weight: i.weight } : {}),
+    }));
+}
+function readGuestCart() {
+  try {
+    localStorage.removeItem("eatone-cart");
+    return sanitizeCartList(
+      JSON.parse(localStorage.getItem(GUEST_CART_KEY) || "[]"),
+    );
+  } catch {
+    return [];
+  }
+}
+function mergeCartLists(primary, secondary) {
+  const map = new Map();
+  for (const item of [...primary, ...secondary]) {
+    const k = cartItemKey(item);
+    const prev = map.get(k);
+    map.set(k, {
+      id: item.id,
+      ...(item.weight ? { weight: item.weight } : {}),
+      quantity: Math.min(20, (prev ? prev.quantity : 0) + item.quantity),
+    });
+  }
+  return [...map.values()];
 }
 export function Link({ to, children, ...props }) {
   return (
@@ -108,27 +149,7 @@ export default function App() {
     [products, setProducts] = useState([]),
     [config, setConfig] = useState(null),
     [wishlist, setWishlist] = useState([]),
-    [cart, setCart] = useState(() => {
-      try {
-        const x = JSON.parse(localStorage.getItem("eatone-cart") || "[]");
-        return Array.isArray(x)
-          ? x
-              .filter(
-                (i) =>
-                  typeof i.id === "string" &&
-                  Number.isInteger(i.quantity) &&
-                  i.quantity > 0,
-              )
-              .map((i) => ({
-                id: i.id,
-                quantity: i.quantity,
-                ...(typeof i.weight === "string" && i.weight ? { weight: i.weight } : {}),
-              }))
-          : [];
-      } catch {
-        return [];
-      }
-    }),
+    [cart, setCart] = useState(() => readGuestCart()),
     [cartOpen, setCartOpen] = useState(false),
     [mobile, setMobile] = useState(false),
     [scrolled, setScrolled] = useState(false),
@@ -158,16 +179,60 @@ export default function App() {
       removeEventListener("scroll", onScroll);
     };
   }, []);
+  const syncedUserRef = useRef(null);
+  const prevUserIdRef = useRef(null);
   useEffect(() => {
-    if (user)
+    let cancelled = false;
+    const prevUserId = prevUserIdRef.current;
+    prevUserIdRef.current = user?.id || null;
+    if (user) {
+      syncedUserRef.current = null;
       api("/wishlist")
-        .then((d) => setWishlist(d.ids))
+        .then((d) => {
+          if (!cancelled) setWishlist(d.ids);
+        })
         .catch((e) => toast(e.message));
-    else setWishlist([]);
+      api("/cart")
+        .then((d) => {
+          if (cancelled) return;
+          const serverItems = sanitizeCartList(d.items);
+          const guestItems = readGuestCart();
+          localStorage.removeItem(GUEST_CART_KEY);
+          const next = guestItems.length
+            ? mergeCartLists(serverItems, guestItems)
+            : serverItems;
+          syncedUserRef.current = user.id;
+          setCart(next);
+          if (guestItems.length) {
+            api("/cart", { method: "PUT", body: { items: next } }).catch(
+              () => {},
+            );
+          }
+        })
+        .catch((e) => {
+          if (!cancelled) toast(e.message);
+        });
+    } else {
+      syncedUserRef.current = null;
+      setWishlist([]);
+      if (prevUserId) {
+        localStorage.removeItem(GUEST_CART_KEY);
+        setCart([]);
+      }
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
   useEffect(() => {
-    localStorage.setItem("eatone-cart", JSON.stringify(cart));
-  }, [cart]);
+    if (user) {
+      if (syncedUserRef.current === user.id) {
+        api("/cart", { method: "PUT", body: { items: cart } }).catch(() => {});
+      }
+    } else if (!loading) {
+      localStorage.setItem(GUEST_CART_KEY, JSON.stringify(cart));
+    }
+  }, [cart, user, loading]);
   useEffect(() => {
     if (notice) {
       const t = setTimeout(() => setNotice(""), 4500);
@@ -217,6 +282,15 @@ export default function App() {
       toast(e.message);
     }
   }
+  async function logout() {
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } catch {}
+    setUser(null);
+    history.pushState({}, "", "/");
+    dispatchEvent(new PopStateEvent("popstate"));
+    toast("You have signed out.");
+  }
   const value = {
     user,
     setUser,
@@ -229,6 +303,7 @@ export default function App() {
     reload,
     add,
     wish,
+    logout,
     setCartOpen,
     route,
   };
@@ -287,6 +362,16 @@ export default function App() {
           <Link to={user ? "/account" : "/login"} aria-label="Your account">
             <UserRound />
           </Link>
+          {user && (
+            <button
+              type="button"
+              onClick={logout}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut />
+            </button>
+          )}
           <button
             onClick={() => setCartOpen(true)}
             aria-label="Open shopping bag"
@@ -321,6 +406,29 @@ export default function App() {
                 <ArrowUpRight size={18} />
               </Link>
             ))}
+            {user && (
+              <button
+                type="button"
+                className="mobile-logout"
+                onClick={logout}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  width: "100%",
+                  background: "none",
+                  border: 0,
+                  padding: "12px 0",
+                  font: "inherit",
+                  color: "inherit",
+                  cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >
+                Sign out
+                <LogOut size={18} />
+              </button>
+            )}
           </nav>
         )}
       </header>

@@ -25,6 +25,7 @@ import {
   TrendingDown,
   Minus,
   Lightbulb,
+  LogOut,
 } from "lucide-react";
 import { useStore, Link, Empty, categories, genres } from "./App";
 import { Login, OrderCard } from "./Customer";
@@ -60,7 +61,7 @@ const blank = {
   featured: false,
 };
 export function Admin() {
-  const { user, config, reload, toast } = useStore();
+  const { user, config, reload, toast, logout } = useStore();
   const [tab, setTab] = useState("overview"),
     [products, setProducts] = useState([]),
     [orders, setOrders] = useState([]),
@@ -145,6 +146,10 @@ export function Admin() {
         <Link to="/">
           Visit storefront <ArrowUpRight size={17} />
         </Link>
+        <button type="button" onClick={logout}>
+          <LogOut size={18} />
+          Sign out
+        </button>
         <div className="admin-help">
           <LeafMark />
           <strong>Little steps. Big things.</strong>

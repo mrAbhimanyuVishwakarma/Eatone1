@@ -29,7 +29,8 @@ const MUNCH_VERBS = ["Munching", "Nibbling", "Loving", "Tasting", "Enjoying"];
 export default function BrownieCompanion() {
   const { products, cart, user } = useStore();
   const [dismissState, setDismissState] = useState(readDismissState);
-  const [ready, setReady] = useState(false);
+  const [peeking, setPeeking] = useState(false);
+  const hasPeekedRef = useRef(false);
   const [, setTick] = useState(0);
   const [munching, setMunching] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -82,18 +83,13 @@ export default function BrownieCompanion() {
     prevCartCount.current = total;
   }, [cart, products]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setReady(true), 15_000);
-    return () => clearTimeout(timer);
-  }, []);
-
   const isAdmin = user?.role === "admin";
-  const isHidden =
-    !ready ||
+  const isDismissed =
     isAdmin ||
     dismissState.permanent ||
     dismissState.count >= 3 ||
     dismissState.reopenAt > Date.now();
+  const isHidden = isDismissed || !peeking;
 
   function handleDismiss() {
     const nextCount = dismissState.count + 1;
@@ -112,6 +108,7 @@ export default function BrownieCompanion() {
     setHovered(false);
     setMoving(false);
     setMunching(false);
+    setPeeking(false);
     setDismissState(next);
   }
 
@@ -122,6 +119,25 @@ export default function BrownieCompanion() {
     const timer = setTimeout(() => setTick((t) => t + 1), remaining + 20);
     return () => clearTimeout(timer);
   }, [isAdmin, dismissState]);
+
+  useEffect(() => {
+    if (isDismissed) return;
+    if (peeking) {
+      hasPeekedRef.current = true;
+      if (hovered) return;
+      const stayMs = 5_000 + Math.random() * 5_000;
+      const timer = setTimeout(() => setPeeking(false), stayMs);
+      return () => clearTimeout(timer);
+    }
+    const waitMs = hasPeekedRef.current
+      ? 15_000 + Math.random() * 15_000
+      : 15_000;
+    const timer = setTimeout(() => {
+      pickSnack();
+      setPeeking(true);
+    }, waitMs);
+    return () => clearTimeout(timer);
+  }, [isDismissed, peeking, hovered]);
 
   useEffect(() => {
     if (isHidden || hovered) return;

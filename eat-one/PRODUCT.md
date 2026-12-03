@@ -20,8 +20,9 @@ EatOne presents a small, curated catalog with a warm, personal food brand rather
 
 ## Operating Context
 
-- Customers can check out and submit manual UPI evidence without an account. Their original browser can reopen the guest order. Order ID plus delivery phone also works for public tracking. Customer accounts remain available for wishlists, saved delivery addresses and account order history.
-- The owner signs in through the non-public admin flow to manage products, stock, orders, payment verification, settings, policies, subscribers, and performance insights.
+- Customers can check out and submit manual UPI evidence without an account. Their original browser can reopen the guest order. Order ID plus delivery phone also works for public tracking. Customer accounts remain available for wishlists, per-user database-backed shopping carts, saved delivery addresses, email OTP password resets, and account order history.
+- Shipping charges are calculated at checkout only after the customer provides their delivery city, state, and 6-digit PIN code.
+- The owner signs in through the non-public admin flow (`eatonebusiness@gmail.com` by default, with email OTP password reset) to manage products, stock, orders, payment verification, settings, policies, subscribers, and performance insights.
 - Production runs on Vercel with MongoDB Atlas and private Vercel Blob storage. Local development uses the same Express/React application with an isolated SQLite database by default.
 - The current launch payment method is manually verified UPI. A screenshot or customer-entered transaction ID is never proof by itself; the owner must reconcile it with the receiving account.
 

@@ -40,10 +40,10 @@ The admin dashboard displays these services using green, orange, and red status 
 - Responsive homepage, shop, category and occasion filters, search and sorting.
 - Product pages with price, MRP, pack size, stock, ingredients, allergens, nutrition, storage and shelf life.
 - Ten high-resolution EatOne catalog images plus the supplied customer-review highlight.
-- Customer registration, sign-in, password changes and secure sign-out.
+- Customer registration, sign-in, email OTP password reset, password changes and sign-out from the header, mobile menu, account sidebar and admin sidebar.
 - Guest checkout with UPI proof and order history in the original browser. Order ID and delivery mobile number also work on the public tracking page.
-- Wishlist, persistent shopping bag, saved delivery address and order history.
-- Server-calculated prices, shipping and stock validation.
+- Wishlist, per-user database-backed shopping bag (cleared from the browser on sign-out), saved delivery address and order history.
+- Server-calculated prices, shipping (computed once City, State and 6-digit PIN code are entered) and stock validation.
 - Public order tracking, FAQ, contact, story, journal, newsletter, policies and official contact links.
 - Server-validated coupons configured from the protected admin dashboard.
 
@@ -117,7 +117,7 @@ Open:
 `local-setup.mjs` creates or preserves an ignored `.env` file. Set a unique administrator email and a password of at least 12 characters before running `npm run admin`:
 
 ```dotenv
-ADMIN_EMAIL=owner@example.com
+ADMIN_EMAIL=eatonebusiness@gmail.com
 ADMIN_PASSWORD=replace-with-a-unique-long-password
 ```
 
@@ -132,17 +132,21 @@ Copy [.env.example](.env.example) when configuring another environment.
 | `NODE_ENV`                         | Use `production` only in the deployed environment         |
 | `PORT`, `HOST`                     | Local/server bind configuration                           |
 | `SITE_ORIGIN`                      | Exact public HTTPS origin used for mutation checks        |
+| `MONGODB_URI`                      | MongoDB Atlas connection string (takes priority over `DATABASE_URL`) |
 | `DATABASE_URL`                     | Pooled PostgreSQL connection; empty uses SQLite locally   |
 | `DATABASE_SSL`                     | Enables encrypted PostgreSQL transport                    |
 | `DATABASE_SSL_REJECT_UNAUTHORIZED` | Controls certificate-chain verification                   |
 | `DATABASE_POOL_MAX`                | Per-instance database connection limit; use `1` on Vercel |
 | `TRUST_PROXY_HOPS`                 | Trusted reverse-proxy count; Vercel uses `1`              |
 | `PAYMENTS_MODE`                    | `upi_manual` (current), `disabled`, local `test`, or `razorpay` |
+| `GMAIL_APP_PASSWORD`               | 16-character Gmail App Password for `eatonebusiness@gmail.com` OTP emails |
+| `SMTP_USER`, `SMTP_PASS`           | Optional custom SMTP credentials for OTP emails           |
+| `RESEND_API_KEY`, `EMAIL_FROM`     | Optional Resend API key and sender address for OTP emails |
 | `RAZORPAY_KEY_ID`                  | Razorpay public merchant key ID                           |
 | `RAZORPAY_KEY_SECRET`              | Razorpay server secret                                    |
 | `RAZORPAY_WEBHOOK_SECRET`          | Independent webhook-signing secret                        |
 | `BLOB_READ_WRITE_TOKEN`            | Durable Vercel Blob image uploads                         |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`    | Used only by `npm run admin`                              |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`    | Used only by `npm run admin` (defaults to `eatonebusiness@gmail.com`) |
 
 Production refuses to start with SQLite, a non-HTTPS `SITE_ORIGIN`, or test payments.
 
@@ -228,6 +232,7 @@ SITE_ORIGIN=https://eatone1.vercel.app
 MONGODB_URI=mongodb+srv://...
 TRUST_PROXY_HOPS=1
 PAYMENTS_MODE=upi_manual
+GMAIL_APP_PASSWORD=...
 ```
 
 The connected private Vercel Blob store provides durable product and payment-proof uploads. Add Razorpay variables only when automated payments are activated later. Each push to `main` triggers a production deployment.
@@ -262,7 +267,8 @@ Browser tests use Playwright Core and an installed Chrome, Edge or Chromium. Set
 - File size and image-signature checks.
 - Helmet production security headers and content security policy.
 - Server-side price, inventory and payment verification.
-- Customer ownership checks for addresses, wishlists and orders.
+- Customer ownership checks for carts, addresses, wishlists and orders (signed-in carts are stored per user in the database and never left in browser storage after sign-out).
+- 6-digit email OTP password reset (`scrypt`-hashed, 10-minute expiry, 5-attempt lockout, revokes all prior sessions on reset).
 
 ## Launch checklist
 

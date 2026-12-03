@@ -772,15 +772,21 @@ export function Checkout() {
   }, new Map());
   const invalid = rows.some((i) => !i.p || i.p.stock < (totalByProduct.get(i.id) || i.quantity));
   const subtotal = rows.reduce((a, i) => a + (i.v?.price || 0) * i.quantity, 0);
+  const hasShippingDestination = Boolean(
+    address.city?.trim() &&
+      address.state?.trim() &&
+      /^[1-9]\d{5}$/.test(String(address.pincode || "").trim()),
+  );
   let shipping = 0;
   let shippingError = "";
   try {
-    shipping = calculateShipping(
+    const calculated = calculateShipping(
       rows
         .filter((item) => item.p && item.v)
         .map((item) => ({ ...item, ...item.p, weight: item.v.weight, price: item.v.price })),
       address,
     ).fee;
+    if (hasShippingDestination) shipping = calculated;
   } catch (e) {
     shippingError = e.message;
   }

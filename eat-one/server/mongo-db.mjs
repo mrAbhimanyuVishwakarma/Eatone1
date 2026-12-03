@@ -183,6 +183,7 @@ export async function initMongo() {
       collection("wishlist").createIndex({ user_id: 1, product_id: 1 }, { unique: true }),
       collection("addresses").createIndex({ user_id: 1 }, { unique: true }),
       collection("carts").createIndex({ user_id: 1 }, { unique: true }),
+      collection("password_resets").createIndex({ email: 1 }, { unique: true }),
       collection("settings").createIndex({ id: 1 }, { unique: true }),
       collection("subscribers").createIndex({ email: 1 }, { unique: true }),
       collection("product_views").createIndex({ id: 1 }, { unique: true }),

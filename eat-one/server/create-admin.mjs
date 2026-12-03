@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { initDB, query, closeDB } from "./db.mjs";
 import { hashPassword } from "./auth.mjs";
-const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+const email = (process.env.ADMIN_EMAIL || "eatonebusiness@gmail.com").trim().toLowerCase();
 const password = process.env.ADMIN_PASSWORD;
 if (!email || !password || password.length < 12)
   throw new Error(

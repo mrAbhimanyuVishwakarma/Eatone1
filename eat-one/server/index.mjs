@@ -4,13 +4,14 @@ import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { del, get, put } from "@vercel/blob";
 import { Readable } from "node:stream";
-import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
+import { randomUUID, randomInt, randomBytes, scryptSync, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { calculateShipping, productWeightGrams } from "../src/shipping.js";
 import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
 import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
+import { sendOtpEmail } from "./mailer.mjs";
 import {
   auth,
   authenticateGuest,
@@ -80,6 +81,13 @@ const loginLimit = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many attempts. Please try again in 15 minutes." },
+});
+const otpLimit = rateLimit({
+  windowMs: 15 * 60000,
+  limit: 15,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many OTP attempts. Please wait a few minutes." },
 });
 const checkoutLimit = rateLimit({
   windowMs: 15 * 60000,
@@ -311,6 +319,78 @@ app.put("/api/auth/password", requireUser, loginLimit, async (req, res) => {
   });
   await createSession(res, req.user.id);
   res.json({ ok: true });
+});
+function hashOtp(otp) {
+  const salt = randomBytes(16).toString("hex");
+  const digest = scryptSync(otp, salt, 32).toString("hex");
+  return `${salt}:${digest}`;
+}
+function checkOtp(otp, stored) {
+  const [salt, expectedHex] = String(stored || "").split(":");
+  if (!salt || !expectedHex) return false;
+  const actual = scryptSync(otp, salt, 32);
+  const expected = Buffer.from(expectedHex, "hex");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+app.post("/api/auth/forgot-password", otpLimit, async (req, res) => {
+  const email = emailValue(req.body?.email);
+  const [u] = await query(
+    "SELECT id,role FROM users WHERE email=?",
+    [email],
+  );
+  if (u && u.role !== "guest") {
+    const otp = String(randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await query(
+      "INSERT INTO password_resets(email,otp_hash,expires_at,attempts,created_at) VALUES(?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash, expires_at=excluded.expires_at, attempts=0, created_at=excluded.created_at",
+      [email, hashOtp(otp), expiresAt, now()],
+    );
+    await sendOtpEmail(email, otp);
+  }
+  res.json({
+    ok: true,
+    message:
+      "If an account exists for that email, a 6-digit reset code has been sent.",
+  });
+});
+app.post("/api/auth/reset-password", otpLimit, async (req, res) => {
+  const email = emailValue(req.body?.email);
+  const otp = str(req.body?.otp, "OTP", 6, 6);
+  if (!/^\d{6}$/.test(otp)) throw fail("Enter the 6-digit OTP sent to your email.");
+  const nextPassword = str(req.body?.password, "New password", 12, 128);
+  const [record] = await query(
+    "SELECT * FROM password_resets WHERE email=?",
+    [email],
+  );
+  if (!record || record.expires_at <= now()) {
+    if (record) await query("DELETE FROM password_resets WHERE email=?", [email]);
+    throw fail("That OTP has expired or is invalid. Request a new code.", 400);
+  }
+  if (Number(record.attempts) >= 5) {
+    await query("DELETE FROM password_resets WHERE email=?", [email]);
+    throw fail("Too many incorrect OTP attempts. Request a new code.", 429);
+  }
+  if (!checkOtp(otp, record.otp_hash)) {
+    const nextAttempts = Number(record.attempts) + 1;
+    if (nextAttempts >= 5) {
+      await query("DELETE FROM password_resets WHERE email=?", [email]);
+      throw fail("Too many incorrect OTP attempts. Request a new code.", 429);
+    }
+    await query("UPDATE password_resets SET attempts=? WHERE email=?", [
+      nextAttempts,
+      email,
+    ]);
+    throw fail("Incorrect OTP. Please check your email and try again.", 400);
+  }
+  const [u] = await query("SELECT id,role FROM users WHERE email=?", [email]);
+  if (!u || u.role === "guest") throw fail("Account not found.", 404);
+  const hash = await hashPassword(nextPassword);
+  await transaction(async (q) => {
+    await q("UPDATE users SET password=? WHERE id=?", [hash, u.id]);
+    await q("DELETE FROM sessions WHERE user_id=?", [u.id]);
+    await q("DELETE FROM password_resets WHERE email=?", [email]);
+  });
+  res.json({ ok: true, message: "Password updated. You can sign in now." });
 });
 app.get("/api/products", async (req, res) => {
   const rows = await query(

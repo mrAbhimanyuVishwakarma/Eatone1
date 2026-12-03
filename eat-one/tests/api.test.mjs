@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -43,6 +43,7 @@ before(async () => {
     MONGODB_URI: cloudVerification ? process.env.MONGODB_URI : "",
     MONGODB_DATABASE: scratchDatabase || "",
     SQLITE_PATH: path.join(temp, "test.sqlite"),
+    OTP_OUTBOX_FILE: path.join(temp, "otp-outbox.jsonl"),
     PAYMENTS_MODE: "upi_manual",
     BLOB_READ_WRITE_TOKEN: cloudVerification ? process.env.BLOB_READ_WRITE_TOKEN : "synthetic-test-token",
     ADMIN_EMAIL: "admin@test.example",
@@ -487,4 +488,96 @@ test("carts are isolated per authenticated user and reject unauthenticated acces
   assert.deepEqual((await req("/cart", { cookie: cookieB })).data.items, [
     { id: "brownie-1", weight: "250g", quantity: 1 },
   ]);
+});
+test("password reset via 6-digit email OTP enforces attempt limits and revokes old sessions", async () => {
+  const outboxPath = path.join(temp, "otp-outbox.jsonl");
+  const readOutbox = async () => {
+    try {
+      const raw = await readFile(outboxPath, "utf8");
+      return raw
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    } catch {
+      return [];
+    }
+  };
+  const email = "otpuser@test.example";
+  const reg = await req("/auth/register", {
+    method: "POST",
+    body: { name: "OTP User", email, password: "InitialPassword!2026" },
+  });
+  assert.equal(reg.status, 201);
+  const oldCookie = reg.cookie;
+
+  // Unknown email returns generic 200 without sending OTP
+  const unknown = await req("/auth/forgot-password", {
+    method: "POST",
+    body: { email: "nobody@test.example" },
+  });
+  assert.equal(unknown.status, 200);
+  assert.equal((await readOutbox()).length, 0);
+
+  // Known email triggers 6-digit OTP
+  const forgot = await req("/auth/forgot-password", {
+    method: "POST",
+    body: { email },
+  });
+  assert.equal(forgot.status, 200);
+  let sent = await readOutbox();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, email);
+  assert.match(sent[0].otp, /^\d{6}$/);
+
+  // Wrong OTP increments attempts and locks out at 5
+  const wrongOtp = sent[0].otp === "000000" ? "111111" : "000000";
+  for (let i = 1; i <= 4; i++) {
+    const bad = await req("/auth/reset-password", {
+      method: "POST",
+      body: { email, otp: wrongOtp, password: "UpdatedPassword!2026" },
+    });
+    assert.equal(bad.status, 400);
+  }
+  const locked = await req("/auth/reset-password", {
+    method: "POST",
+    body: { email, otp: wrongOtp, password: "UpdatedPassword!2026" },
+  });
+  assert.equal(locked.status, 429);
+
+  // Request a fresh OTP and reset password
+  assert.equal(
+    (await req("/auth/forgot-password", { method: "POST", body: { email } })).status,
+    200,
+  );
+  sent = await readOutbox();
+  assert.equal(sent.length, 2);
+  const reset = await req("/auth/reset-password", {
+    method: "POST",
+    body: { email, otp: sent[1].otp, password: "UpdatedPassword!2026" },
+  });
+  assert.equal(reset.status, 200);
+
+  // Old session is revoked and old password fails
+  assert.equal((await req("/cart", { cookie: oldCookie })).status, 401);
+  assert.equal(
+    (
+      await req("/auth/login", {
+        method: "POST",
+        body: { email, password: "InitialPassword!2026" },
+      })
+    ).status,
+    401,
+  );
+
+  // New password signs in cleanly
+  assert.equal(
+    (
+      await req("/auth/login", {
+        method: "POST",
+        body: { email, password: "UpdatedPassword!2026" },
+      })
+    ).status,
+    200,
+  );
 });

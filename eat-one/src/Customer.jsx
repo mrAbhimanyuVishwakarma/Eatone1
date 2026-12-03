@@ -24,10 +24,15 @@ const navigate = (to) => {
   window.scrollTo(0, 0);
 };
 export function Login({ admin = false }) {
-  const { user, setUser, route, config } = useStore();
-  const [register, setRegister] = useState(false),
+  const { user, setUser, route, config, toast } = useStore();
+  const [mode, setMode] = useState("login"),
+    [resetEmail, setResetEmail] = useState(""),
+    [info, setInfo] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const register = mode === "register";
+  const forgot = mode === "forgot";
+  const reset = mode === "reset";
   const params = new URLSearchParams(route.split("?")[1]);
   const rawNext = params.get("next");
   const next =
@@ -69,9 +74,35 @@ export function Login({ admin = false }) {
         onSubmit={async (e) => {
           e.preventDefault();
           setError("");
+          setInfo("");
           setBusy(true);
           const values = Object.fromEntries(new FormData(e.currentTarget));
           try {
+            if (forgot) {
+              const targetEmail = String(values.email || "").trim().toLowerCase();
+              const d = await api("/auth/forgot-password", {
+                method: "POST",
+                body: { email: targetEmail },
+              });
+              setResetEmail(targetEmail);
+              setInfo(d.message || "Check your email for a 6-digit OTP.");
+              setMode("reset");
+              return;
+            }
+            if (reset) {
+              const d = await api("/auth/reset-password", {
+                method: "POST",
+                body: {
+                  email: resetEmail || values.email,
+                  otp: values.otp,
+                  password: values.password,
+                },
+              });
+              toast(d.message || "Password updated. You can sign in now.");
+              setInfo(d.message || "Password updated. You can sign in now.");
+              setMode("login");
+              return;
+            }
             const d = await api(register ? "/auth/register" : "/auth/login", {
               method: "POST",
               body: values,
@@ -90,23 +121,33 @@ export function Login({ admin = false }) {
         }}
       >
         <span className="eyebrow">
-          {admin
-            ? "EATONE ADMIN"
-            : register
-              ? "JOIN THE SNACK CIRCLE"
-              : "WELCOME BACK"}
+          {forgot || reset
+            ? "RESET PASSWORD"
+            : admin
+              ? "EATONE ADMIN"
+              : register
+                ? "JOIN THE SNACK CIRCLE"
+                : "WELCOME BACK"}
         </span>
         <h2>
-          {register
-            ? "Make yourself at home."
-            : admin
-              ? "Your store starts here."
-              : "Hello, snack friend."}
+          {forgot
+            ? "Forgot your password?"
+            : reset
+              ? "Enter your email OTP."
+              : register
+                ? "Make yourself at home."
+                : admin
+                  ? "Your store starts here."
+                  : "Hello, snack friend."}
         </h2>
         <p>
-          {register
-            ? "Save favourites, follow orders, and find your happy snack."
-            : "Sign in for your favourites, orders, and little everyday joys."}
+          {forgot
+            ? "We’ll send a 6-digit verification code to your email."
+            : reset
+              ? "Enter the 6-digit code from your email and choose a new password."
+              : register
+                ? "Save favourites, follow orders, and find your happy snack."
+                : "Sign in for your favourites, orders, and little everyday joys."}
         </p>
         {register && (
           <label>
@@ -127,22 +168,40 @@ export function Login({ admin = false }) {
             name="email"
             type="email"
             autoComplete="email"
+            defaultValue={reset ? resetEmail : admin ? "eatonebusiness@gmail.com" : ""}
+            readOnly={reset && !!resetEmail}
             required
             placeholder="you@example.com"
           />
         </label>
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            autoComplete={register ? "new-password" : "current-password"}
-            minLength={register ? 12 : 1}
-            maxLength={128}
-            required
-            placeholder={register ? "At least 12 characters" : "Your password"}
-          />
-        </label>
+        {reset && (
+          <label>
+            6-digit OTP
+            <input
+              name="otp"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              placeholder="123456"
+            />
+          </label>
+        )}
+        {!forgot && (
+          <label>
+            {reset ? "New password" : "Password"}
+            <input
+              name="password"
+              type="password"
+              autoComplete={register || reset ? "new-password" : "current-password"}
+              minLength={register || reset ? 12 : 1}
+              maxLength={128}
+              required
+              placeholder={register || reset ? "At least 12 characters" : "Your password"}
+            />
+          </label>
+        )}
+        {info && <p className="coupon-success">{info}</p>}
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -151,19 +210,49 @@ export function Login({ admin = false }) {
         <button className="button" disabled={busy}>
           {busy
             ? "One little moment…"
-            : register
-              ? "Create my account"
-              : "Sign in"}
+            : forgot
+              ? "Send OTP"
+              : reset
+                ? "Reset password"
+                : register
+                  ? "Create my account"
+                  : "Sign in"}
           <ArrowUpRight size={18} />
         </button>
-        {!admin && (
+        <p className="auth-switch">
+          {forgot || reset ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMode("login");
+                setError("");
+                setInfo("");
+              }}
+            >
+              Back to sign in
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMode("forgot");
+                setError("");
+                setInfo("");
+              }}
+            >
+              Forgot password? Reset with email OTP
+            </button>
+          )}
+        </p>
+        {!admin && !forgot && !reset && (
           <p className="auth-switch">
             {register ? "Already in the circle?" : "New around here?"}{" "}
             <button
               type="button"
               onClick={() => {
-                setRegister(!register);
+                setMode(register ? "login" : "register");
                 setError("");
+                setInfo("");
               }}
             >
               {register ? "Sign in" : "Create an account"}

@@ -22,6 +22,7 @@ import { api, money } from "./api";
 import { Admin } from "./Admin";
 import { Account, Checkout, Login, TrackOrder } from "./Customer";
 import { Home, Story, Journal, Newsletter } from "./Home";
+import BrownieCompanion from "./BrownieCompanion";
 export const Context = createContext();
 export const useStore = () => useContext(Context);
 export const categories = [
@@ -372,6 +373,7 @@ export default function App() {
         )}
       </main>
       <Footer />
+      <BrownieCompanion />
       {cartOpen && <Cart close={() => setCartOpen(false)} />}
       <div className={"toast " + (notice ? "show" : "")} role="status">
         <Check size={18} />

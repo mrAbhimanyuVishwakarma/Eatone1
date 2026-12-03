@@ -840,3 +840,169 @@ header.scrolled .logo > img {
     font-size: clamp(26px, 2.6vw, 36px);
   }
 }
+
+.brownie-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+  transition: transform 3.1s cubic-bezier(0.45, 0.05, 0.55, 0.95);
+}
+.brownie-buddy {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  pointer-events: auto;
+}
+.brownie-link {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.brownie-link img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px #304b3233);
+  transition: transform 0.25s ease;
+}
+.brownie-buddy:hover .brownie-link img {
+  transform: scale(1.08);
+}
+.brownie-buddy.munching {
+  animation: brownie-chew 0.42s ease-in-out 4;
+}
+@keyframes brownie-chew {
+  0%, 100% { transform: translateY(0) scaleX(1) scaleY(1); }
+  35% { transform: translateY(-6px) scaleX(0.95) scaleY(1.06); }
+  70% { transform: translateY(1px) scaleX(1.09) scaleY(0.91); }
+}
+.brownie-eating-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.brownie-bite-snack {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  left: 50%;
+  top: 58%;
+  box-shadow: 0 4px 10px #304b3244;
+  animation: brownie-eat-laddoo 1.6s cubic-bezier(0.3, 0.8, 0.3, 1) forwards;
+}
+@keyframes brownie-eat-laddoo {
+  0% { opacity: 0; transform: translate(-50%, 22px) scale(0.7) rotate(-18deg); }
+  22% { opacity: 1; transform: translate(-50%, 6px) scale(1.1) rotate(8deg); }
+  55% { opacity: 1; transform: translate(-50%, -12px) scale(0.85) rotate(-10deg); }
+  80% { opacity: 0.9; transform: translate(-50%, -16px) scale(0.35) rotate(12deg); }
+  100% { opacity: 0; transform: translate(-50%, -18px) scale(0); }
+}
+.brownie-crumb {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8b5a2b;
+  left: 50%;
+  top: 46%;
+  opacity: 0;
+}
+.brownie-crumb.c1 { animation: crumb-fly-1 0.9s ease-out 0.7s forwards; }
+.brownie-crumb.c2 { animation: crumb-fly-2 0.9s ease-out 0.85s forwards; background: #c58f3c; }
+.brownie-crumb.c3 { animation: crumb-fly-3 0.9s ease-out 0.95s forwards; background: #5b3b1e; }
+@keyframes crumb-fly-1 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-24px, -18px) scale(0.3); }
+}
+@keyframes crumb-fly-2 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(24px, -14px) scale(0.3); }
+}
+@keyframes crumb-fly-3 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(12px, -26px) scale(0.25); }
+}
+.brownie-dismiss {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fffdf7;
+  border: 1px solid #dce0ce;
+  color: #304532;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  z-index: 2;
+}
+.brownie-buddy:hover .brownie-dismiss,
+.brownie-buddy:focus-within .brownie-dismiss {
+  opacity: 1;
+}
+.brownie-popup {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px 6px 6px;
+  background: #fffdf7;
+  border: 1px solid #dce0ce;
+  border-radius: 999px;
+  box-shadow: 0 10px 24px #304b3220;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  animation: brownie-pop 0.25s ease-out;
+}
+.brownie-popup:hover {
+  border-color: #304b32;
+  box-shadow: 0 12px 28px #304b322e;
+}
+.brownie-popup img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.brownie-popup span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #304532;
+}
+@keyframes brownie-pop {
+  from { opacity: 0; transform: translate(-50%, 6px) scale(0.92); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@media (max-width: 640px) {
+  .brownie-buddy {
+    width: 66px;
+    height: 66px;
+  }
+  .brownie-dismiss {
+    opacity: 0.85;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brownie-stage {
+    transition: none;
+  }
+  .brownie-buddy.munching {
+    animation: none;
+  }
+}

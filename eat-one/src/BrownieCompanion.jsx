@@ -1,5 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { Link, useStore } from "./App";
+
+const DISMISS_KEY = "eatone-brownie-dismiss";
+
+function readDismissState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISMISS_KEY) || "{}");
+    return {
+      count: Number(raw.count) || 0,
+      reopenAt: Number(raw.reopenAt) || 0,
+      permanent: !!raw.permanent,
+    };
+  } catch {
+    return { count: 0, reopenAt: 0, permanent: false };
+  }
+}
 
 const FALLBACK_SNACKS = [
   { name: "Multi-Nutrition Ladoos", slug: "multi-nutritional-ladoo", image: "/images/products/multi-nutrition-ladoo.png" },
@@ -11,7 +27,9 @@ const FALLBACK_SNACKS = [
 const MUNCH_VERBS = ["Munching", "Nibbling", "Loving", "Tasting", "Enjoying"];
 
 export default function BrownieCompanion() {
-  const { products, cart } = useStore();
+  const { products, cart, user } = useStore();
+  const [dismissState, setDismissState] = useState(readDismissState);
+  const [, setTick] = useState(0);
   const [munching, setMunching] = useState(false);
   const [moving, setMoving] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -63,8 +81,43 @@ export default function BrownieCompanion() {
     prevCartCount.current = total;
   }, [cart, products]);
 
+  const isAdmin = user?.role === "admin";
+  const isHidden =
+    isAdmin ||
+    dismissState.permanent ||
+    dismissState.count >= 3 ||
+    dismissState.reopenAt > Date.now();
+
+  function handleDismiss() {
+    const nextCount = dismissState.count + 1;
+    const permanent = nextCount >= 3;
+    const delay = nextCount === 1 ? 30_000 : nextCount === 2 ? 5 * 60_000 : 0;
+    const next = {
+      count: nextCount,
+      permanent,
+      reopenAt: permanent ? 0 : Date.now() + delay,
+    };
+    try {
+      localStorage.setItem(DISMISS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+    setHovered(false);
+    setMoving(false);
+    setMunching(false);
+    setDismissState(next);
+  }
+
   useEffect(() => {
-    if (hovered) return;
+    if (isAdmin || dismissState.permanent || dismissState.count >= 3) return;
+    const remaining = dismissState.reopenAt - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setTick((t) => t + 1), remaining + 20);
+    return () => clearTimeout(timer);
+  }, [isAdmin, dismissState]);
+
+  useEffect(() => {
+    if (isHidden || hovered) return;
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
@@ -105,7 +158,9 @@ export default function BrownieCompanion() {
       clearInterval(roamTimer);
       window.removeEventListener("resize", onResize);
     };
-  }, [hovered, products.length]);
+  }, [isHidden, hovered, products.length]);
+
+  if (isHidden) return null;
 
   const sprite = moving
     ? "/images/brownie/roam-walk.webp"
@@ -132,6 +187,15 @@ export default function BrownieCompanion() {
             <span>{snack.name}</span>
           </Link>
         )}
+        <button
+          type="button"
+          className="brownie-dismiss"
+          onClick={handleDismiss}
+          aria-label="Close Brownie"
+          title="Close Brownie"
+        >
+          <X size={12} />
+        </button>
         <a
           href="https://watertrackerbrownie.vercel.app/"
           target="_blank"

@@ -941,9 +941,14 @@ header.scrolled .logo > img {
   color: #304532;
   display: grid;
   place-items: center;
-  opacity: 0;
-  transition: opacity 0.18s ease;
+  opacity: 0.85;
+  cursor: pointer;
+  transition: opacity 0.18s ease, background-color 0.18s ease;
   z-index: 2;
+}
+.brownie-dismiss:hover {
+  opacity: 1;
+  background: #e8edda;
 }
 .brownie-buddy:hover .brownie-dismiss,
 .brownie-buddy:focus-within .brownie-dismiss {

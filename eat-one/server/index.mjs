@@ -1286,6 +1286,29 @@ app.put("/api/admin/settings", async (req, res) => {
       throw fail("WhatsApp number must contain digits only.");
     old.whatsapp = w;
   }
+  if ("instagramReels" in b) {
+    const raw = Array.isArray(b.instagramReels)
+      ? b.instagramReels
+      : JSON.parse(str(b.instagramReels || "[]", "Instagram Reels", 0, 20000));
+    if (!Array.isArray(raw)) throw fail("Invalid Instagram Reels list.");
+    old.instagramReels = raw.slice(0, 8).map((r) => ({
+      url: str(r.url || "https://www.instagram.com/eat.one1/reels/", "Reel URL", 0, 500),
+      thumbnail: str(r.thumbnail || "", "Reel thumbnail", 0, 500),
+      caption: str(r.caption || "", "Reel caption", 0, 200),
+      views: str(r.views || "", "Views label", 0, 40),
+    }));
+  }
+  if ("customerReviews" in b) {
+    const raw = Array.isArray(b.customerReviews)
+      ? b.customerReviews
+      : JSON.parse(str(b.customerReviews || "[]", "Customer reviews", 0, 20000));
+    if (!Array.isArray(raw)) throw fail("Invalid customer reviews list.");
+    old.customerReviews = raw.slice(0, 8).map((r) => ({
+      quote: str(r.quote || "", "Review quote", 4, 400),
+      author: str(r.author || "", "Author", 1, 80),
+      role: str(r.role || "", "Role or city", 0, 80),
+    }));
+  }
   await query("UPDATE settings SET value=? WHERE id=?", [
     JSON.stringify(old),
     "store",

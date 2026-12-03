@@ -1026,7 +1026,15 @@ function ProductForm({ initial, close, saved }) {
 }
 function SettingsForm() {
   const { config, reload, toast } = useStore();
-  const [s, setS] = useState({ ...config.settings }),
+  const [s, setS] = useState({
+      ...config.settings,
+      instagramReels: Array.isArray(config.settings.instagramReels)
+        ? config.settings.instagramReels
+        : [],
+      customerReviews: Array.isArray(config.settings.customerReviews)
+        ? config.settings.customerReviews
+        : [],
+    }),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [upiUploading, setUpiUploading] = useState(false);
@@ -1128,6 +1136,154 @@ function SettingsForm() {
           <div className="form-grid">
             {field("privacyPolicy", "Privacy policy", true)}
             {field("terms", "Terms & conditions", true)}
+          </div>
+        </section>
+        <section className="panel">
+          <h2>Instagram Reels (homepage feed)</h2>
+          <p className="fine-print">Choose which @eat.one1 Reels appear in the “From our kitchen, to your feed.” section. Leave empty to show the default 4 EatOne kitchen thumbnails.</p>
+          <div className="variant-editor">
+            <div className="variant-editor-head">
+              <strong>Reels ({(s.instagramReels || []).length}/8)</strong>
+              <button
+                type="button"
+                className="outline-button"
+                disabled={(s.instagramReels || []).length >= 8}
+                onClick={() =>
+                  setS((cur) => ({
+                    ...cur,
+                    instagramReels: [
+                      ...(cur.instagramReels || []),
+                      { url: "https://www.instagram.com/eat.one1/reels/", thumbnail: "/images/instagram-1.jpg", caption: "", views: "" },
+                    ],
+                  }))
+                }
+              >
+                Add Reel
+              </button>
+            </div>
+            {(s.instagramReels || []).map((reel, idx) => (
+              <div className="variant-row" key={idx}>
+                <input
+                  placeholder="Instagram Reel URL"
+                  value={reel.url || ""}
+                  onChange={(e) => {
+                    const next = [...s.instagramReels];
+                    next[idx] = { ...reel, url: e.target.value };
+                    setS({ ...s, instagramReels: next });
+                  }}
+                />
+                <input
+                  placeholder="Thumbnail (/images/instagram-1.jpg)"
+                  value={reel.thumbnail || ""}
+                  onChange={(e) => {
+                    const next = [...s.instagramReels];
+                    next[idx] = { ...reel, thumbnail: e.target.value };
+                    setS({ ...s, instagramReels: next });
+                  }}
+                />
+                <input
+                  placeholder="Caption / alt text"
+                  value={reel.caption || ""}
+                  onChange={(e) => {
+                    const next = [...s.instagramReels];
+                    next[idx] = { ...reel, caption: e.target.value };
+                    setS({ ...s, instagramReels: next });
+                  }}
+                />
+                <input
+                  placeholder="Views badge (e.g. 12K views)"
+                  value={reel.views || ""}
+                  onChange={(e) => {
+                    const next = [...s.instagramReels];
+                    next[idx] = { ...reel, views: e.target.value };
+                    setS({ ...s, instagramReels: next });
+                  }}
+                />
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() =>
+                    setS({
+                      ...s,
+                      instagramReels: s.instagramReels.filter((_, i) => i !== idx),
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="panel">
+          <h2>Customer review cards (homepage)</h2>
+          <p className="fine-print">Add verified customer quotes for the “Real people. Real habits.” cards. Leave empty to show the default EatOne highlights.</p>
+          <div className="variant-editor">
+            <div className="variant-editor-head">
+              <strong>Review cards ({(s.customerReviews || []).length}/8)</strong>
+              <button
+                type="button"
+                className="outline-button"
+                disabled={(s.customerReviews || []).length >= 8}
+                onClick={() =>
+                  setS((cur) => ({
+                    ...cur,
+                    customerReviews: [
+                      ...(cur.customerReviews || []),
+                      { quote: "", author: "", role: "" },
+                    ],
+                  }))
+                }
+              >
+                Add Review Card
+              </button>
+            </div>
+            {(s.customerReviews || []).map((rev, idx) => (
+              <div className="variant-row" key={idx}>
+                <input
+                  placeholder="Customer quote"
+                  value={rev.quote || ""}
+                  onChange={(e) => {
+                    const next = [...s.customerReviews];
+                    next[idx] = { ...rev, quote: e.target.value };
+                    setS({ ...s, customerReviews: next });
+                  }}
+                  required
+                />
+                <input
+                  placeholder="Name / initials"
+                  value={rev.author || ""}
+                  onChange={(e) => {
+                    const next = [...s.customerReviews];
+                    next[idx] = { ...rev, author: e.target.value };
+                    setS({ ...s, customerReviews: next });
+                  }}
+                  required
+                />
+                <input
+                  placeholder="Subtitle (e.g. Bangalore)"
+                  value={rev.role || ""}
+                  onChange={(e) => {
+                    const next = [...s.customerReviews];
+                    next[idx] = { ...rev, role: e.target.value };
+                    setS({ ...s, customerReviews: next });
+                  }}
+                />
+                <span />
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() =>
+                    setS({
+                      ...s,
+                      customerReviews: s.customerReviews.filter((_, i) => i !== idx),
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
         </section>
         <section className="panel">

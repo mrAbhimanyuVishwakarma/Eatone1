@@ -10,14 +10,28 @@ import {
   MapPin,
   Minus,
   Plus,
+  Play,
   ShoppingBag,
 } from "lucide-react";
 import { Link, ProductCard, useStore, resolveVariant, cartItemKey } from "./App";
 import { api, money } from "./api";
 import { productWeightGrams } from "./shipping";
 export function Home() {
-  const { products, cart, setCart, toast } = useStore();
+  const { products, cart, setCart, toast, config } = useStore();
   const [quickWeights, setQuickWeights] = useState({});
+  const storeSettings = config?.settings || {};
+  const instagramReels =
+    Array.isArray(storeSettings.instagramReels) && storeSettings.instagramReels.length
+      ? storeSettings.instagramReels
+      : [
+          { thumbnail: "/images/instagram-1.jpg", url: "https://www.instagram.com/eat.one1/reels/", caption: "Fresh batch in the EatOne kitchen" },
+          { thumbnail: "/images/instagram-2.jpg", url: "https://www.instagram.com/eat.one1/reels/", caption: "Hand-rolled nutrition laddoos" },
+          { thumbnail: "/images/instagram-3.jpg", url: "https://www.instagram.com/eat.one1/reels/", caption: "Small-batch packing" },
+          { thumbnail: "/images/instagram-4.jpg", url: "https://www.instagram.com/eat.one1/reels/", caption: "Seeds, nuts & dates" },
+        ];
+  const customerReviews = Array.isArray(storeSettings.customerReviews)
+    ? storeSettings.customerReviews.filter((r) => r?.quote && r?.author)
+    : [];
   const quickProducts = products
     .filter((product) => product.category === "Nutrition laddoos" && product.stock > 0)
     .slice(0, 3);
@@ -321,7 +335,7 @@ export function Home() {
         </div>
         {products.length ? (
           <div className="product-grid">
-            {products.slice(0, 3).map((p) => (
+            {products.map((p) => (
               <ProductCard p={p} key={p.id} />
             ))}
           </div>
@@ -395,6 +409,70 @@ export function Home() {
           <figcaption>Shared from EatOne’s Instagram highlights.</figcaption>
         </figure>
       </section>
+      <section className="section feed-section" aria-labelledby="feed-heading">
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">WATCH</span>
+            <h2 id="feed-heading">From our kitchen, to your feed.</h2>
+          </div>
+          <a
+            className="text-link"
+            href={storeSettings.instagram || "https://www.instagram.com/eat.one1/"}
+            target="_blank"
+            rel="noreferrer"
+          >
+            @eat.one1 <ArrowUpRight size={17} />
+          </a>
+        </div>
+        <div className="reel-grid">
+          {instagramReels.map((reel, idx) => (
+            <a
+              key={idx}
+              className="reel-card"
+              href={reel.url || "https://www.instagram.com/eat.one1/reels/"}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                loading="lazy"
+                src={reel.thumbnail || `/images/instagram-${(idx % 12) + 1}.jpg`}
+                alt={reel.caption || "EatOne Instagram Reel"}
+              />
+              <span className="reel-badge">REEL{reel.views ? ` · ${reel.views}` : ""}</span>
+              <span className="reel-play">
+                <span className="reel-play-btn"><Play size={22} fill="currentColor" /></span>
+                <small>Watch on Instagram</small>
+              </span>
+              <span className="reel-handle">@eat.one1</span>
+            </a>
+          ))}
+        </div>
+      </section>
+      {customerReviews.length > 0 && (
+        <section className="section mini-reviews-section" aria-labelledby="habits-heading">
+          <div className="mini-reviews-head">
+            <span className="eyebrow">LOVED DAILY</span>
+            <h2 id="habits-heading">Real people. Real habits.</h2>
+          </div>
+          <div className="mini-reviews-grid">
+            {customerReviews.map((item, idx) => (
+              <article className="mini-review-card" key={idx}>
+                <div className="mini-review-stars" aria-label="Five stars">★★★★★</div>
+                <p>{item.quote}</p>
+                <div className="mini-review-author">
+                  <span className="mini-avatar" aria-hidden="true">
+                    {(item.author || "C").trim().charAt(0).toUpperCase()}
+                  </span>
+                  <div>
+                    <strong>{item.author}</strong>
+                    {item.role && <small>{item.role}</small>}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="ritual">
         <div className="ritual-image">
           <img

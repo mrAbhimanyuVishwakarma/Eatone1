@@ -39,6 +39,7 @@ const blank = {
   price: "",
   mrp: "",
   weight: "",
+  variants: [],
   stock: 0,
   image: "",
   ingredients: "",
@@ -176,6 +177,11 @@ export function Admin() {
                     ...editing,
                     price: editing.price / 100,
                     mrp: editing.mrp / 100,
+                    variants: (editing.variants || []).map((v) => ({
+                      ...v,
+                      price: v.price / 100,
+                      mrp: (v.mrp || v.price) / 100,
+                    })),
                   }
             }
             close={() => setEditing(null)}
@@ -732,6 +738,14 @@ function ProductForm({ initial, close, saved }) {
                 ...p,
                 price: Math.round(Number(p.price) * 100),
                 mrp: Math.round(Number(p.mrp || p.price) * 100),
+                variants: (p.variants || [])
+                  .filter((v) => v.weight && Number(v.price) > 0)
+                  .map((v) => ({
+                    weight: v.weight.trim(),
+                    price: Math.round(Number(v.price) * 100),
+                    mrp: Math.round(Number(v.mrp || v.price) * 100),
+                    ...(v.pieces ? { pieces: v.pieces.trim() } : {}),
+                  })),
               },
             });
             toast(
@@ -859,6 +873,84 @@ function ProductForm({ initial, close, saved }) {
               />
               Feature this snack on the homepage
             </label>
+            <div className="full variant-editor">
+              <div className="variant-editor-head">
+                <strong>Pack-size variants (optional)</strong>
+                <button
+                  type="button"
+                  className="outline-button"
+                  onClick={() =>
+                    setP({
+                      ...p,
+                      variants: [
+                        ...(p.variants || []),
+                        { weight: "", price: p.price || "", mrp: p.mrp || "", pieces: "" },
+                      ],
+                    })
+                  }
+                >
+                  Add pack size
+                </button>
+              </div>
+              {(p.variants || []).map((v, idx) => (
+                <div className="variant-row" key={idx}>
+                  <input
+                    placeholder="Weight (e.g. 500 g)"
+                    value={v.weight}
+                    onChange={(e) => {
+                      const next = [...p.variants];
+                      next[idx] = { ...v, weight: e.target.value };
+                      setP({ ...p, variants: next });
+                    }}
+                    required
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Price (₹)"
+                    value={v.price}
+                    onChange={(e) => {
+                      const next = [...p.variants];
+                      next[idx] = { ...v, price: e.target.value };
+                      setP({ ...p, variants: next });
+                    }}
+                    required
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="MRP (₹, optional)"
+                    value={v.mrp || ""}
+                    onChange={(e) => {
+                      const next = [...p.variants];
+                      next[idx] = { ...v, mrp: e.target.value };
+                      setP({ ...p, variants: next });
+                    }}
+                  />
+                  <input
+                    placeholder="Pieces (e.g. 33–35 pieces)"
+                    value={v.pieces || ""}
+                    onChange={(e) => {
+                      const next = [...p.variants];
+                      next[idx] = { ...v, pieces: e.target.value };
+                      setP({ ...p, variants: next });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() =>
+                      setP({
+                        ...p,
+                        variants: p.variants.filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
         <section className="panel">

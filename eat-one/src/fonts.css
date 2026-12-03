@@ -40,3 +40,10 @@
   font-display: swap;
   src: url(/fonts/font-6.ttf) format('truetype');
 }
+@font-face {
+  font-family: 'Kaushan Script';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/kaushan-script.ttf) format('truetype');
+}

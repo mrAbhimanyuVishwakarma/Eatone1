@@ -11,7 +11,7 @@ import {
 const schema = `
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, genre TEXT NOT NULL, price INTEGER NOT NULL CHECK(price>0), mrp INTEGER NOT NULL, weight TEXT NOT NULL, stock INTEGER NOT NULL CHECK(stock>=0), image TEXT NOT NULL, ingredients TEXT NOT NULL, allergens TEXT NOT NULL, nutrition TEXT NOT NULL, benefits TEXT NOT NULL, shelf_life TEXT NOT NULL, storage TEXT NOT NULL, status TEXT NOT NULL, featured INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, genre TEXT NOT NULL, price INTEGER NOT NULL CHECK(price>0), mrp INTEGER NOT NULL, weight TEXT NOT NULL, variants TEXT NOT NULL DEFAULT '[]', stock INTEGER NOT NULL CHECK(stock>=0), image TEXT NOT NULL, ingredients TEXT NOT NULL, allergens TEXT NOT NULL, nutrition TEXT NOT NULL, benefits TEXT NOT NULL, shelf_life TEXT NOT NULL, storage TEXT NOT NULL, status TEXT NOT NULL, featured INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wishlist (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE, PRIMARY KEY(user_id,product_id));
 CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), items TEXT NOT NULL, address TEXT NOT NULL, total INTEGER NOT NULL, shipping INTEGER NOT NULL, coupon_code TEXT NOT NULL DEFAULT '', discount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, payment_status TEXT NOT NULL, payment_mode TEXT NOT NULL, provider_order_id TEXT UNIQUE, payment_id TEXT UNIQUE, idempotency_key TEXT UNIQUE NOT NULL, tracking TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS addresses (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, address TEXT NOT NULL);
@@ -125,6 +125,10 @@ export async function initDB() {
   else if (postgres) {
     await pool.query(schema);
     await pool.query(`
+      ALTER TABLE products
+        ADD COLUMN IF NOT EXISTS variants TEXT NOT NULL DEFAULT '[]'
+    `);
+    await pool.query(`
       ALTER TABLE orders
         ADD COLUMN IF NOT EXISTS coupon_code TEXT NOT NULL DEFAULT '',
         ADD COLUMN IF NOT EXISTS discount INTEGER NOT NULL DEFAULT 0
@@ -132,6 +136,9 @@ export async function initDB() {
   } else {
     sqlite.exec(schema);
     await transaction(async () => {
+      const productColumns = new Set(sqlite.prepare("PRAGMA table_info(products)").all().map(({ name }) => name));
+      if (!productColumns.has("variants"))
+        sqlite.exec("ALTER TABLE products ADD COLUMN variants TEXT NOT NULL DEFAULT '[]'");
       const columns = new Set(sqlite.prepare("PRAGMA table_info(orders)").all().map(({ name }) => name));
       if (!columns.has("coupon_code"))
         sqlite.exec("ALTER TABLE orders ADD COLUMN coupon_code TEXT NOT NULL DEFAULT ''");

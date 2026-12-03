@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { calculateShipping } from "../src/shipping.js";
+import { calculateShipping, productWeightGrams } from "../src/shipping.js";
 import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
 import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
@@ -164,6 +164,16 @@ const settings = async (read = query) => ({
     (await read("SELECT value FROM settings WHERE id=?", ["store"]))[0].value,
   ),
 });
+const parseVariants = (raw) => {
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+const normWeight = (w) => String(w || "").trim().toLowerCase().replace(/\s+/g, "");
 const parseProduct = (p) => ({
   ...p,
   price: Number(p.price),
@@ -171,6 +181,7 @@ const parseProduct = (p) => ({
   stock: Number(p.stock),
   featured: !!p.featured,
   nutrition: JSON.parse(p.nutrition),
+  variants: parseVariants(p.variants),
 });
 const parseOrder = (o) => ({
   ...o,
@@ -500,8 +511,10 @@ app.post("/api/checkout", checkoutLimit, requireOrderOwnerSession, async (req, r
   const cart = new Map();
   for (const x of req.body.items) {
     const id = str(x.id, "Product", 1, 80);
-    if (cart.has(id)) throw fail("Duplicate cart item.");
-    cart.set(id, int(x.quantity, "Quantity", 1, 20));
+    const weight = x.weight ? str(x.weight, "Pack size", 1, 50) : "";
+    const cartKey = `${id}::${normWeight(weight)}`;
+    if (cart.has(cartKey)) throw fail("Duplicate cart item.");
+    cart.set(cartKey, { id, weight, quantity: int(x.quantity, "Quantity", 1, 20) });
   }
   let order = await transaction(async (q) => {
     const [existing] = await q("SELECT * FROM orders WHERE idempotency_key=?", [
@@ -525,24 +538,45 @@ app.post("/api/checkout", checkoutLimit, requireOrderOwnerSession, async (req, r
     }
     const items = [];
     let subtotal = 0;
-    for (const [id, quantity] of [...cart.entries()].sort()) {
-      const [p] = await q(
-        "SELECT * FROM products WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
-        [id],
-      );
+    const productCache = new Map();
+    const qtyByProduct = new Map();
+    for (const entry of [...cart.values()].sort((a, b) => a.id.localeCompare(b.id) || a.weight.localeCompare(b.weight))) {
+      let p = productCache.get(entry.id);
+      if (!p) {
+        [p] = await q(
+          "SELECT * FROM products WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
+          [entry.id],
+        );
+        productCache.set(entry.id, p || null);
+      }
       if (!p || p.status !== "live")
         throw fail("An item is no longer available.", 409);
-      if (p.stock < quantity)
+      const nextTotalQty = (qtyByProduct.get(entry.id) || 0) + entry.quantity;
+      if (p.stock < nextTotalQty)
         throw fail(`${p.name}: only ${p.stock} available.`, 409);
+      qtyByProduct.set(entry.id, nextTotalQty);
+
+      const variants = parseVariants(p.variants);
+      let unitPrice = Number(p.price);
+      let unitWeight = p.weight;
+      if (entry.weight) {
+        const match = variants.find((v) => normWeight(v.weight) === normWeight(entry.weight));
+        if (match) {
+          unitPrice = Number(match.price);
+          unitWeight = match.weight;
+        } else if (normWeight(p.weight) !== normWeight(entry.weight)) {
+          throw fail("Selected pack size is unavailable.", 409);
+        }
+      }
       items.push({
-        id,
+        id: entry.id,
         name: p.name,
-        quantity,
-        price: Number(p.price),
-        weight: p.weight,
+        quantity: entry.quantity,
+        price: unitPrice,
+        weight: unitWeight,
         image: p.image,
       });
-      subtotal += p.price * quantity;
+      subtotal += unitPrice * entry.quantity;
     }
     let shipping;
     try {
@@ -563,10 +597,10 @@ app.post("/api/checkout", checkoutLimit, requireOrderOwnerSession, async (req, r
       discount = Math.floor((subtotal * percent) / 100);
     }
     const id = "EO-" + randomUUID().slice(0, 8).toUpperCase();
-    for (const item of items)
+    for (const [productId, quantity] of qtyByProduct.entries())
       await q("UPDATE products SET stock=stock-? WHERE id=?", [
-        item.quantity,
-        item.id,
+        quantity,
+        productId,
       ]);
     const o = {
       id,
@@ -1003,6 +1037,7 @@ const fields = [
   "price",
   "mrp",
   "weight",
+  "variants",
   "stock",
   "image",
   "ingredients",
@@ -1045,6 +1080,23 @@ function productValue(b) {
     "fibre",
   ])
     nutrition[key] = str(b.nutrition?.[key] || "", "Nutrition " + key, 0, 80);
+  const variants = [];
+  if (Array.isArray(b.variants)) {
+    const seenWeights = new Set();
+    for (const v of b.variants.slice(0, 10)) {
+      const vWeight = str(v.weight, "Variant pack size", 1, 50);
+      if (!productWeightGrams(vWeight))
+        throw fail(`Invalid pack weight: ${vWeight}`);
+      const key = normWeight(vWeight);
+      if (seenWeights.has(key))
+        throw fail(`Duplicate pack size: ${vWeight}`);
+      seenWeights.add(key);
+      const vPrice = int(v.price, "Variant price in paise", 100, 10000000);
+      const vMrp = int(v.mrp || vPrice, "Variant MRP", vPrice, 10000000);
+      const vPieces = str(v.pieces || "", "Variant pieces", 0, 60);
+      variants.push({ weight: vWeight, price: vPrice, mrp: vMrp, ...(vPieces ? { pieces: vPieces } : {}) });
+    }
+  }
   return {
     name,
     slug: (b.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, "-")).slice(
@@ -1057,6 +1109,7 @@ function productValue(b) {
     price,
     mrp,
     weight: str(b.weight, "Weight", 1, 50),
+    variants: JSON.stringify(variants),
     stock: int(b.stock, "Stock", 0, 1000000),
     image,
     ingredients: str(b.ingredients, "Ingredients", 1, 3000),

@@ -12,42 +12,76 @@ import {
   Plus,
   ShoppingBag,
 } from "lucide-react";
-import { Link, ProductCard, useStore } from "./App";
+import { Link, ProductCard, useStore, resolveVariant, cartItemKey } from "./App";
 import { api, money } from "./api";
+import { productWeightGrams } from "./shipping";
 export function Home() {
   const { products, cart, setCart, toast } = useStore();
+  const [quickWeights, setQuickWeights] = useState({});
   const quickProducts = products
     .filter((product) => product.category === "Nutrition laddoos" && product.stock > 0)
     .slice(0, 3);
-  const quickRows = quickProducts.map((product) => ({
-    product,
-    quantity: cart.find((item) => item.id === product.id)?.quantity || 0,
-  }));
-  const quickTotal = quickRows.reduce(
-    (sum, row) => sum + row.product.price * row.quantity,
+  const quickRows = quickProducts.map((product) => {
+    const variant = resolveVariant(product, quickWeights[product.id]);
+    const key = cartItemKey({ id: product.id, weight: variant.weight });
+    const defaultKey = cartItemKey({ id: product.id, weight: resolveVariant(product).weight });
+    const quantity =
+      cart.find(
+        (item) =>
+          cartItemKey(item) === key ||
+          (!item.weight && item.id === product.id && key === defaultKey),
+      )?.quantity || 0;
+    return { product, variant, key, quantity };
+  });
+  const quickCartRows = quickProducts.flatMap((product) =>
+    cart
+      .filter((item) => item.id === product.id && item.quantity > 0)
+      .map((item) => {
+        const variant = resolveVariant(product, item.weight);
+        return {
+          key: cartItemKey({ id: product.id, weight: variant.weight }),
+          product,
+          variant,
+          quantity: item.quantity,
+        };
+      }),
+  );
+  const quickTotal = quickCartRows.reduce(
+    (sum, row) => sum + row.variant.price * row.quantity,
     0,
   );
-  const quickWeight = quickRows.reduce(
-    (sum, row) => sum + (Number.parseInt(row.product.weight, 10) || 0) * row.quantity,
+  const quickWeight = quickCartRows.reduce(
+    (sum, row) => sum + (productWeightGrams(row.variant.weight) || 0) * row.quantity,
     0,
   );
-  function changeQuickProduct(product, change) {
+  function changeQuickProduct(product, variant, change) {
+    const targetKey = cartItemKey({ id: product.id, weight: variant.weight });
+    const defaultKey = cartItemKey({ id: product.id, weight: resolveVariant(product).weight });
     setCart((current) => {
-      const existing = current.find((item) => item.id === product.id);
+      const existing = current.find(
+        (item) =>
+          cartItemKey(item) === targetKey ||
+          (!item.weight && item.id === product.id && targetKey === defaultKey),
+      );
+      const otherQty = current
+        .filter((item) => item.id === product.id && item !== existing)
+        .reduce((sum, item) => sum + item.quantity, 0);
       const nextQuantity = Math.max(
         0,
-        Math.min(product.stock, (existing?.quantity || 0) + change),
+        Math.min(product.stock - otherQty, (existing?.quantity || 0) + change),
       );
       if (nextQuantity === (existing?.quantity || 0)) {
         if (change > 0) toast("That’s all the stock available right now.");
         return current;
       }
-      if (!nextQuantity) return current.filter((item) => item.id !== product.id);
+      if (!nextQuantity) return current.filter((item) => item !== existing);
       if (existing)
         return current.map((item) =>
-          item.id === product.id ? { ...item, quantity: nextQuantity } : item,
+          item === existing
+            ? { ...item, weight: variant.weight, quantity: nextQuantity }
+            : item,
         );
-      return [...current, { id: product.id, quantity: nextQuantity }];
+      return [...current, { id: product.id, weight: variant.weight, quantity: nextQuantity }];
     });
   }
   return (
@@ -58,21 +92,11 @@ export function Home() {
             <span /> BIG ON TASTE. MINDFUL BY NATURE.
           </div>
           <h1>
-            One laddoo.
-            <br />A daily dose
-            <br />
-            of <em>goodness.</em>
+            One Laddoo.
+            <span className="hero-subline">
+              A daily dose of <em>goodness.</em>
+            </span>
           </h1>
-          <p>
-            Thoughtfully made with nuts, seeds, dates and familiar ingredients.
-            <br className="desktop" /> Build a box from the live EatOne pantry and
-            order in a few easy steps.
-          </p>
-          <div className="hero-trust-row" aria-label="EatOne product qualities">
-            <span><Leaf size={14} /> Ingredient details</span>
-            <span><Package size={14} /> Live availability</span>
-            <span><Heart size={14} /> Handcrafted batches</span>
-          </div>
           <div className="quick-order" aria-label="Easy order">
           <div className="quick-order-head">
             <div>
@@ -84,31 +108,47 @@ export function Home() {
           {quickRows.length ? (
             <>
               <div className="quick-order-products">
-                {quickRows.map(({ product, quantity }) => (
+                {quickRows.map(({ product, variant, quantity }) => (
                   <article className={quantity ? "selected" : ""} key={product.id}>
                     <img src={product.image} alt="" />
                     <div className="quick-product-copy">
                       <strong>{product.name}</strong>
-                      <span>{product.weight} · {money(product.price)}</span>
+                      <span>{variant.weight} · {money(variant.price)}</span>
+                      {product.variants?.length > 1 && (
+                        <div className="quick-pack-pills" role="group" aria-label={`Pack size for ${product.name}`}>
+                          {product.variants.map((v) => (
+                            <button
+                              key={v.weight}
+                              type="button"
+                              className={variant.weight === v.weight ? "selected" : ""}
+                              onClick={() =>
+                                setQuickWeights((prev) => ({ ...prev, [product.id]: v.weight }))
+                              }
+                            >
+                              {v.weight}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <div className="quick-stepper" aria-label={`${product.name} quantity`}>
-                      <button type="button" onClick={() => changeQuickProduct(product, -1)} disabled={!quantity} aria-label={`Remove one ${product.name}`}><Minus size={15} /></button>
+                    <div className="quick-stepper" aria-label={`${product.name} ${variant.weight} quantity`}>
+                      <button type="button" onClick={() => changeQuickProduct(product, variant, -1)} disabled={!quantity} aria-label={`Remove one ${product.name} ${variant.weight}`}><Minus size={15} /></button>
                       <output aria-live="polite">{quantity}</output>
-                      <button type="button" onClick={() => changeQuickProduct(product, 1)} disabled={quantity >= product.stock} aria-label={`Add one ${product.name}`}><Plus size={15} /></button>
+                      <button type="button" onClick={() => changeQuickProduct(product, variant, 1)} disabled={quantity >= product.stock} aria-label={`Add one ${product.name} ${variant.weight}`}><Plus size={15} /></button>
                     </div>
                   </article>
                 ))}
               </div>
               <div className="quick-order-summary">
                 <div><span>Your box</span><small>Live preview</small></div>
-                {quickRows.filter((row) => row.quantity).map((row) => (
-                  <div key={row.product.id}>
-                    <span>{row.product.name} × {row.quantity}</span>
-                    <span>{money(row.product.price * row.quantity)}</span>
+                {quickCartRows.map((row) => (
+                  <div key={row.key}>
+                    <span>{row.product.name} ({row.variant.weight}) × {row.quantity}</span>
+                    <span>{money(row.variant.price * row.quantity)}</span>
                   </div>
                 ))}
                 {!quickTotal && <p>Add at least one pack to begin.</p>}
-                <div><span>Total weight</span><span>{quickWeight ? `${quickWeight / 1000} kg` : "0 g"}</span></div>
+                <div><span>Total weight</span><span>{quickWeight ? (quickWeight >= 1000 ? `${quickWeight / 1000} kg` : `${quickWeight} g`) : "0 g"}</span></div>
                 <div className="quick-total"><strong>Grand total</strong><strong>{money(quickTotal)}</strong></div>
               </div>
               {quickTotal ? (
@@ -128,6 +168,16 @@ export function Home() {
               <Link className="text-link" to="/shop">Browse all snacks <ArrowUpRight size={15} /></Link>
             </div>
           )}
+          </div>
+          <p>
+            Thoughtfully made with nuts, seeds, dates and familiar ingredients.
+            <br className="desktop" /> Build a box from the live EatOne pantry and
+            order in a few easy steps.
+          </p>
+          <div className="hero-trust-row" aria-label="EatOne product qualities">
+            <span><Leaf size={14} /> Ingredient details</span>
+            <span><Package size={14} /> Live availability</span>
+            <span><Heart size={14} /> Handcrafted batches</span>
           </div>
         </div>
         <div className="hero-art">

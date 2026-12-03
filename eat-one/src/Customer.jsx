@@ -13,7 +13,7 @@ import {
   LockKeyhole,
   UserRound,
 } from "lucide-react";
-import { useStore, Link, Empty } from "./App";
+import { useStore, Link, Empty, resolveVariant, cartItemKey } from "./App";
 import { api, money } from "./api";
 import { imageUploadMaxBytes, imageUploadMaxMB, imageUploadSizeError } from "./upload-limits.js";
 import ResumePayment, { paymentScript as loadRazorpay } from "./ResumePayment";
@@ -646,8 +646,43 @@ function UpiPaymentProof({ order, reload, onSubmitted }) {
       <h2>Pay securely with UPI</h2>
       <p>Pay exactly <strong>{money(order.total)}</strong> to <strong>{settings.upiPayeeName || "EatOne"}</strong>.</p>
       {settings.upiQrImage && <img className="upi-qr" src={settings.upiQrImage} alt="EatOne UPI payment QR code" />}
-      {settings.upiId && <p>UPI ID: <strong>{settings.upiId}</strong></p>}
+      {settings.upiId && (
+        <div className="upi-id-row">
+          <span>UPI ID: <strong>{settings.upiId}</strong></span>
+          <button
+            type="button"
+            className="outline-button"
+            onClick={() => {
+              navigator.clipboard?.writeText(settings.upiId);
+              toast("UPI ID copied.");
+            }}
+          >
+            Copy UPI ID
+          </button>
+        </div>
+      )}
       {!settings.upiQrImage && !settings.upiId && <p className="form-error">UPI details have not been added by the store yet. Please contact EatOne before paying.</p>}
+      <div className="upi-guide" aria-label="How to pay with UPI">
+        <strong>How to pay (step by step)</strong>
+        <ol>
+          {settings.upiQrImage && (
+            <li>
+              <b>Using QR code (easiest):</b> Open Google Pay, PhonePe, Paytm or BHIM, tap <b>Scan QR</b>, and scan the code above (or take a screenshot and choose <b>Upload from gallery</b>). Enter <b>{money(order.total)}</b> and your UPI PIN.
+            </li>
+          )}
+          {settings.upiId && (
+            <li>
+              <b>Using UPI ID:</b> In your UPI app, choose <b>Pay to UPI ID</b>, enter <b>{settings.upiId}</b>, check the name <b>{settings.upiPayeeName || "EatOne"}</b>, pay <b>{money(order.total)}</b>, and enter your UPI PIN.
+            </li>
+          )}
+          <li>
+            <b>Using mobile / another phone:</b> Ask a family member to scan the QR code above from their phone, or message EatOne on WhatsApp{settings.whatsapp ? ` (+${settings.whatsapp})` : ""} if you need a hand.
+          </li>
+          <li>
+            <b>After paying:</b> Take a screenshot of the confirmation screen, enter the <b>UPI Transaction / Reference ID</b> (UTR) below, attach the screenshot, and tap <b>Submit payment proof</b>.
+          </li>
+        </ol>
+      </div>
       <label>UPI transaction / reference ID<input value={reference} onChange={(e) => setReference(e.target.value)} minLength={6} maxLength={100} required /></label>
       <label>
         Payment screenshot <small>JPG, PNG or WebP under {imageUploadMaxMB} MB</small>
@@ -726,17 +761,24 @@ export function Checkout() {
         description="Your bag is empty. Browse the pantry before checking out."
       />
     );
-  const rows = cart.map((i) => ({
-    ...i,
-    p: products.find((p) => p.id === i.id),
-  }));
-  const invalid = rows.some((i) => !i.p || i.p.stock < i.quantity);
-  const subtotal = rows.reduce((a, i) => a + (i.p?.price || 0) * i.quantity, 0);
+  const rows = cart.map((i) => {
+    const p = products.find((prod) => prod.id === i.id);
+    const v = p ? resolveVariant(p, i.weight) : null;
+    return { ...i, p, v, key: cartItemKey(i) };
+  });
+  const totalByProduct = rows.reduce((map, i) => {
+    if (i.p) map.set(i.id, (map.get(i.id) || 0) + i.quantity);
+    return map;
+  }, new Map());
+  const invalid = rows.some((i) => !i.p || i.p.stock < (totalByProduct.get(i.id) || i.quantity));
+  const subtotal = rows.reduce((a, i) => a + (i.v?.price || 0) * i.quantity, 0);
   let shipping = 0;
   let shippingError = "";
   try {
     shipping = calculateShipping(
-      rows.filter((item) => item.p).map((item) => ({ ...item, ...item.p })),
+      rows
+        .filter((item) => item.p && item.v)
+        .map((item) => ({ ...item, ...item.p, weight: item.v.weight, price: item.v.price })),
       address,
     ).fee;
   } catch (e) {
@@ -878,17 +920,17 @@ export function Checkout() {
         <aside className="panel order-summary">
           <h2>Your snack bag</h2>
           {rows.map((i) => (
-            <div className="summary-item" key={i.id}>
+            <div className="summary-item" key={i.key}>
               {i.p ? (
                 <>
                   <img src={i.p.image} alt={i.p.name} />
                   <span>
                     {i.p.name}
                     <small>
-                      {i.quantity} × {i.p.weight}
+                      {i.quantity} × {i.v.weight}
                     </small>
                   </span>
-                  <b>{money(i.p.price * i.quantity)}</b>
+                  <b>{money(i.v.price * i.quantity)}</b>
                 </>
               ) : (
                 <span>Unavailable item — remove it from your bag.</span>

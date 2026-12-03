@@ -38,6 +38,20 @@ export const genres = [
   "On the go",
   "Gifting",
 ];
+export function resolveVariant(p, weight) {
+  if (!p) return { weight: "", price: 0, mrp: 0 };
+  const list = Array.isArray(p.variants) && p.variants.length ? p.variants : [];
+  if (!list.length) return { weight: p.weight, price: p.price, mrp: p.mrp };
+  const norm = (w) => String(w || "").trim().toLowerCase().replace(/\s+/g, "");
+  if (weight) {
+    const found = list.find((v) => norm(v.weight) === norm(weight));
+    if (found) return found;
+  }
+  return list[0];
+}
+export function cartItemKey(item) {
+  return `${item.id}::${String(item.weight || "").trim().toLowerCase().replace(/\s+/g, "")}`;
+}
 export function Link({ to, children, ...props }) {
   return (
     <a
@@ -97,12 +111,18 @@ export default function App() {
       try {
         const x = JSON.parse(localStorage.getItem("eatone-cart") || "[]");
         return Array.isArray(x)
-          ? x.filter(
-              (i) =>
-                typeof i.id === "string" &&
-                Number.isInteger(i.quantity) &&
-                i.quantity > 0,
-            )
+          ? x
+              .filter(
+                (i) =>
+                  typeof i.id === "string" &&
+                  Number.isInteger(i.quantity) &&
+                  i.quantity > 0,
+              )
+              .map((i) => ({
+                id: i.id,
+                quantity: i.quantity,
+                ...(typeof i.weight === "string" && i.weight ? { weight: i.weight } : {}),
+              }))
           : [];
       } catch {
         return [];
@@ -110,6 +130,7 @@ export default function App() {
     }),
     [cartOpen, setCartOpen] = useState(false),
     [mobile, setMobile] = useState(false),
+    [scrolled, setScrolled] = useState(false),
     [notice, setNotice] = useState(""),
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState("");
@@ -126,10 +147,15 @@ export default function App() {
       setCartOpen(false);
     };
     addEventListener("popstate", handler);
+    const onScroll = () => setScrolled(window.scrollY > 36);
+    addEventListener("scroll", onScroll, { passive: true });
     Promise.all([reload(), api("/auth/me").then((d) => setUser(d.user))])
       .catch((e) => setLoadError(e.message))
       .finally(() => setLoading(false));
-    return () => removeEventListener("popstate", handler);
+    return () => {
+      removeEventListener("popstate", handler);
+      removeEventListener("scroll", onScroll);
+    };
   }, []);
   useEffect(() => {
     if (user)
@@ -154,16 +180,25 @@ export default function App() {
         ? "Shop our snacks · EatOne"
         : "EatOne — A little crunch. A lot of joy.";
   }, [route]);
-  function add(p) {
+  function add(p, selectedWeight) {
+    const v = resolveVariant(p, selectedWeight);
+    const targetKey = cartItemKey({ id: p.id, weight: v.weight });
     setCart((c) => {
-      const old = c.find((x) => x.id === p.id);
-      if ((old?.quantity || 0) >= p.stock) {
+      const totalForProduct = c
+        .filter((x) => x.id === p.id)
+        .reduce((sum, x) => sum + x.quantity, 0);
+      if (totalForProduct >= p.stock) {
         toast("That’s all the stock available right now.");
         return c;
       }
+      const old = c.find((x) => cartItemKey(x) === targetKey || (!x.weight && x.id === p.id && targetKey === cartItemKey({ id: p.id, weight: resolveVariant(p).weight })));
       return old
-        ? c.map((x) => (x.id === p.id ? { ...x, quantity: x.quantity + 1 } : x))
-        : [...c, { id: p.id, quantity: 1 }];
+        ? c.map((x) =>
+            x === old
+              ? { ...x, weight: v.weight, quantity: x.quantity + 1 }
+              : x,
+          )
+        : [...c, { id: p.id, weight: v.weight, quantity: 1 }];
     });
     toast("A little joy added to your bag.");
   }
@@ -209,7 +244,7 @@ export default function App() {
           Find your happy snack <Sparkles size={12} />
         </span>
       </div>
-      <header>
+      <header className={scrolled ? "scrolled" : ""}>
         <Link to="/" className="logo" aria-label="EatOne home">
           <img src="/images/eatone-logo.png" alt="EatOne — Healthy Delight Everyday" />
         </Link>
@@ -347,6 +382,9 @@ export default function App() {
 }
 export function ProductCard({ p }) {
   const { add, wish, wishlist } = useStore();
+  const variants = p.variants?.length ? p.variants : [{ weight: p.weight, price: p.price, mrp: p.mrp }];
+  const [selectedWeight, setSelectedWeight] = useState(variants[0].weight);
+  const active = resolveVariant(p, selectedWeight);
   return (
     <article className="product-card">
       <div className="product-photo">
@@ -367,19 +405,33 @@ export function ProductCard({ p }) {
       </div>
       <div className="product-topline">
         <small>{p.category}</small>
-        <span>{p.weight}</span>
+        <span>{active.weight}{active.pieces ? ` · ${active.pieces}` : ""}</span>
       </div>
       <Link to={"/product/" + p.slug}>
         <h3>{p.name}</h3>
       </Link>
       <p className="product-description">{p.description}</p>
+      {variants.length > 1 && (
+        <div className="pack-pills" role="group" aria-label={`Pack size for ${p.name}`}>
+          {variants.map((v) => (
+            <button
+              key={v.weight}
+              type="button"
+              className={active.weight === v.weight ? "selected" : ""}
+              onClick={() => setSelectedWeight(v.weight)}
+            >
+              {v.weight}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="product-bottom">
         <strong>
-          {money(p.price)} {p.mrp > p.price && <del>{money(p.mrp)}</del>}
+          {money(active.price)} {active.mrp > active.price && <del>{money(active.mrp)}</del>}
         </strong>
         <button
           disabled={!p.stock}
-          onClick={() => add(p)}
+          onClick={() => add(p, active.weight)}
           aria-label={"Add " + p.name + " to bag"}
         >
           {p.stock ? "Add to bag" : "Sold out"}
@@ -509,6 +561,15 @@ function Product({ slug }) {
   const { products, add, wish, wishlist } = useStore();
   const [tab, setTab] = useState("ingredients");
   const p = products.find((p) => p.slug === slug);
+  const variants = p?.variants?.length
+    ? p.variants
+    : p
+      ? [{ weight: p.weight, price: p.price, mrp: p.mrp }]
+      : [];
+  const [selectedWeight, setSelectedWeight] = useState("");
+  useEffect(() => {
+    setSelectedWeight(variants[0]?.weight || "");
+  }, [p?.id]);
   useEffect(() => {
     if (p?.id)
       api(`/products/${p.id}/view`, { method: "POST", body: {} }).catch(
@@ -522,6 +583,7 @@ function Product({ slug }) {
         description="It may be unavailable or not yet published."
       />
     );
+  const active = resolveVariant(p, selectedWeight || variants[0]?.weight);
   return (
     <section className="section">
       <div className="breadcrumbs">
@@ -536,9 +598,31 @@ function Product({ slug }) {
           <h1>{p.name}</h1>
           <p>{p.description}</p>
           <div className="detail-price">
-            {money(p.price)} {p.mrp > p.price && <del>{money(p.mrp)}</del>}
-            <small>Inclusive of applicable taxes · {p.weight}</small>
+            {money(active.price)} {active.mrp > active.price && <del>{money(active.mrp)}</del>}
+            <small>
+              Inclusive of applicable taxes · {active.weight}
+              {active.pieces ? ` (${active.pieces})` : ""}
+            </small>
           </div>
+          {variants.length > 1 && (
+            <div className="pack-selector" role="group" aria-label="Choose pack size">
+              <span className="pack-label">Pack size</span>
+              <div className="pack-options">
+                {variants.map((v) => (
+                  <button
+                    key={v.weight}
+                    type="button"
+                    className={"pack-option " + (active.weight === v.weight ? "selected" : "")}
+                    onClick={() => setSelectedWeight(v.weight)}
+                  >
+                    <strong>{v.weight}</strong>
+                    <span>{money(v.price)}</span>
+                    {v.pieces && <small>{v.pieces}</small>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {p.benefits && (
             <div className="product-highlights">
               {p.benefits
@@ -556,7 +640,7 @@ function Product({ slug }) {
             <button
               className="button"
               disabled={!p.stock}
-              onClick={() => add(p)}
+              onClick={() => add(p, active.weight)}
             >
               {p.stock ? "Add to your snack bag" : "Back soon"}
               <ShoppingBag size={18} />
@@ -673,11 +757,12 @@ function Wishlist() {
 }
 function Cart({ close }) {
   const { cart, setCart, products, config } = useStore();
-  const rows = cart.map((i) => ({
-    ...i,
-    p: products.find((p) => p.id === i.id),
-  }));
-  const subtotal = rows.reduce((a, i) => a + (i.p?.price || 0) * i.quantity, 0);
+  const rows = cart.map((i) => {
+    const p = products.find((prod) => prod.id === i.id);
+    const v = p ? resolveVariant(p, i.weight) : null;
+    return { ...i, p, v, key: cartItemKey(i) };
+  });
+  const subtotal = rows.reduce((a, i) => a + (i.v?.price || 0) * i.quantity, 0);
   useEffect(() => {
     const handler = (e) => {
       if (e.key === "Escape") close();
@@ -719,13 +804,13 @@ function Cart({ close }) {
             </p>
             <div className="cart-items">
               {rows.map((i) => (
-                <div className="cart-item" key={i.id}>
+                <div className="cart-item" key={i.key}>
                   {i.p ? (
                     <>
                       <img src={i.p.image} alt={i.p.name} />
                       <div>
                         <Link to={"/product/" + i.p.slug}>{i.p.name}</Link>
-                        <small>{i.p.weight}</small>
+                        <small>{i.v.weight}</small>
                         <div className="quantity">
                           <button
                             aria-label={"Decrease " + i.p.name}
@@ -733,7 +818,7 @@ function Cart({ close }) {
                               setCart((c) =>
                                 c
                                   .map((x) =>
-                                    x.id === i.id
+                                    cartItemKey(x) === i.key
                                       ? { ...x, quantity: x.quantity - 1 }
                                       : x,
                                   )
@@ -752,7 +837,7 @@ function Cart({ close }) {
                             onClick={() =>
                               setCart((c) =>
                                 c.map((x) =>
-                                  x.id === i.id
+                                  cartItemKey(x) === i.key
                                     ? { ...x, quantity: x.quantity + 1 }
                                     : x,
                                 ),
@@ -763,7 +848,7 @@ function Cart({ close }) {
                           </button>
                         </div>
                       </div>
-                      <strong>{money(i.quantity * i.p.price)}</strong>
+                      <strong>{money(i.quantity * i.v.price)}</strong>
                     </>
                   ) : (
                     <p>This item is no longer available.</p>
@@ -771,7 +856,7 @@ function Cart({ close }) {
                   <button
                     className="remove-item"
                     onClick={() =>
-                      setCart((c) => c.filter((x) => x.id !== i.id))
+                      setCart((c) => c.filter((x) => cartItemKey(x) !== i.key))
                     }
                     aria-label="Remove item"
                   >

@@ -22,11 +22,11 @@ test("catalog import preserves owner edits, sold stock and store settings", asyn
     });
   let db;
   try {
-    assert.match((await seed()).stdout, /added 10 products/);
+    assert.match((await seed()).stdout, /added 9 products/);
     db = new DatabaseSync(file);
     assert.equal(
       db.prepare("SELECT COUNT(*) AS count FROM products").get().count,
-      10,
+      9,
     );
     const product = db
       .prepare("SELECT * FROM products ORDER BY slug LIMIT 1")
@@ -41,7 +41,7 @@ test("catalog import preserves owner edits, sold stock and store settings", asyn
     });
     db.prepare("UPDATE settings SET value=? WHERE id='store'").run(settings);
     const before = db.prepare("SELECT * FROM products ORDER BY slug").all();
-    assert.match((await seed()).stdout, /added 0 products; preserved 10/);
+    assert.match((await seed()).stdout, /added 0 products; preserved 9/);
     assert.deepEqual(
       db.prepare("SELECT * FROM products ORDER BY slug").all(),
       before,
@@ -52,14 +52,14 @@ test("catalog import preserves owner edits, sold stock and store settings", asyn
     );
     const missing = before.find((p) => p.id !== product.id);
     db.prepare("DELETE FROM products WHERE id=?").run(missing.id);
-    assert.match((await seed()).stdout, /added 1 products; preserved 9/);
+    assert.match((await seed()).stdout, /added 1 products; preserved 8/);
     assert.deepEqual(
       db.prepare("SELECT * FROM products WHERE id=?").get(product.id),
       before.find((p) => p.id === product.id),
     );
     assert.equal(
       db.prepare("SELECT COUNT(*) AS count FROM products").get().count,
-      10,
+      9,
     );
   } finally {
     db?.close();
@@ -84,7 +84,7 @@ test("a failed catalog import rolls back all newly inserted products", async () 
     );
     db = new DatabaseSync(file);
     db.exec(
-      "CREATE TRIGGER reject_second_product BEFORE INSERT ON products WHEN NEW.slug='flax-pumpkin-sesame-ladoo' BEGIN SELECT RAISE(ABORT, 'Simulated import failure'); END",
+      "CREATE TRIGGER reject_second_product BEFORE INSERT ON products WHEN NEW.slug='wedding-glow-ladoos' BEGIN SELECT RAISE(ABORT, 'Simulated import failure'); END",
     );
     await assert.rejects(
       exec(process.execPath, ["server/import-eatone-products.mjs"], {

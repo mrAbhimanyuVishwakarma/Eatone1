@@ -161,7 +161,11 @@ export async function initDB() {
         instagram: "https://www.instagram.com/eat.one1/",
         whatsapp: "918618401072",
         contactEmail: "eatonebusiness@gmail.com",
-        website: "https://eatone1.vercel.app/",
+        website: process.env.SITE_ORIGIN
+          ? `${process.env.SITE_ORIGIN.split(",")[0].trim().replace(/\/+$/, "")}/`
+          : process.env.VERCEL_PROJECT_PRODUCTION_URL
+            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/`
+            : "https://eatone.store/",
         businessName: "EatOne",
         businessAddress: "Bangalore, India",
         fssai: "",

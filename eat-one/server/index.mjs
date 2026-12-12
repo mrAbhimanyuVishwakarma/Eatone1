@@ -118,11 +118,26 @@ app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const origin = req.headers.origin;
-    const permitted =
-      process.env.SITE_ORIGIN || `http://localhost:${process.env.PORT || 3000}`;
+    const configuredOrigins = String(
+      process.env.SITE_ORIGIN || `http://localhost:${process.env.PORT || 3000}`,
+    )
+      .split(",")
+      .map((v) => v.trim().replace(/\/+$/, ""))
+      .filter(Boolean);
+    if (process.env.VERCEL_PROJECT_PRODUCTION_URL)
+      configuredOrigins.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+    if (process.env.VERCEL_URL)
+      configuredOrigins.push(`https://${process.env.VERCEL_URL}`);
+    const requestHost = String(req.headers["x-forwarded-host"] || req.headers.host || "")
+      .split(",")[0]
+      .trim();
+    const sameVercelHost = Boolean(
+      process.env.VERCEL && requestHost && origin === `https://${requestHost}`,
+    );
     if (
       origin &&
-      origin !== permitted &&
+      !configuredOrigins.includes(origin) &&
+      !sameVercelHost &&
       !(
         !production &&
         [

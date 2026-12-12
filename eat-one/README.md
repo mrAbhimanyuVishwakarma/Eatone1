@@ -8,8 +8,8 @@ The application includes a responsive React storefront, ten high-resolution cata
 
 | Item         | Details                                                                       |
 | ------------ | ----------------------------------------------------------------------------- |
-| Live website | [https://eatone1.vercel.app/](https://eatone1.vercel.app/) — temporary domain |
-| Admin        | [https://eatone1.vercel.app/admin](https://eatone1.vercel.app/admin)          |
+| Live website | [https://eatone.store/](https://eatone.store/)                                         |
+| Admin        | [https://eatone.store/admin](https://eatone.store/admin)                               |
 | Instagram    | [@eat.one1](https://www.instagram.com/eat.one1/)                              |
 | WhatsApp     | [+91 861 840 1072](https://wa.me/918618401072)                                |
 | Email        | [eatonebusiness@gmail.com](mailto:eatonebusiness@gmail.com)                   |
@@ -205,7 +205,7 @@ RAZORPAY_WEBHOOK_SECRET=your_independent_webhook_secret
 Configure Razorpay automatic capture and register:
 
 ```text
-https://eatone1.vercel.app/api/payments/webhook
+https://eatone.store/api/payments/webhook
 ```
 
 Subscribe it to `payment.captured` and use the same independent webhook secret in Vercel. Validate the complete flow with Razorpay test credentials before enabling live keys.
@@ -228,7 +228,7 @@ The Vercel project uses `eat-one/` as its Root Directory. Required production co
 
 ```dotenv
 NODE_ENV=production
-SITE_ORIGIN=https://eatone1.vercel.app
+SITE_ORIGIN=https://eatone.store
 MONGODB_URI=mongodb+srv://...
 TRUST_PROXY_HOPS=1
 PAYMENTS_MODE=upi_manual

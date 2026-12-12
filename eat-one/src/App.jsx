@@ -24,6 +24,7 @@ import { Admin } from "./Admin";
 import { Account, Checkout, Login, TrackOrder } from "./Customer";
 import { Home, Story, Journal, Newsletter } from "./Home";
 import BrownieCompanion from "./BrownieCompanion";
+import { ErrorPage } from "./ErrorPage";
 export const Context = createContext();
 export const useStore = () => useContext(Context);
 export const categories = [
@@ -446,11 +447,13 @@ export default function App() {
             <p>Something good is coming…</p>
           </div>
         ) : loadError ? (
-          <Empty
+          <ErrorPage
+            code="Oops"
+            eyebrow="CONNECTION HICCUP"
             title="We couldn’t load the store"
             description={loadError}
-            action="Reload the page"
-            onAction={() => location.reload()}
+            autoRedirect={pathname !== "/"}
+            onRetry={() => location.reload()}
           />
         ) : pathname === "/" ? (
           <Home />
@@ -481,9 +484,11 @@ export default function App() {
         ) : pathname.startsWith("/policies/") ? (
           <Policy kind={pathname.split("/")[2]} />
         ) : (
-          <Empty
+          <ErrorPage
+            code="404"
+            eyebrow="OFF THE SNACK TRAIL"
             title="A little off the snack trail"
-            description="That page doesn’t exist. Let’s find you something good."
+            description="That page doesn’t exist. Taking you back to the EatOne homepage."
           />
         )}
       </main>
@@ -695,9 +700,11 @@ function Product({ slug }) {
   }, [p?.id]);
   if (!p)
     return (
-      <Empty
+      <ErrorPage
+        code="404"
+        eyebrow="SNACK UNAVAILABLE"
         title="This snack is taking a break"
-        description="It may be unavailable or not yet published."
+        description="It may be unavailable or not yet published. Taking you back to the EatOne homepage."
       />
     );
   const active = resolveVariant(p, selectedWeight || variants[0]?.weight);
@@ -1027,7 +1034,15 @@ function Policy({ kind }) {
     privacy: ["Privacy policy", "privacyPolicy"],
     terms: ["Terms & conditions", "terms"],
   }[kind];
-  if (!item) return <Empty title="Page not found" />;
+  if (!item)
+    return (
+      <ErrorPage
+        code="404"
+        eyebrow="PAGE NOT FOUND"
+        title="We couldn’t find that policy"
+        description="That policy page doesn’t exist. Taking you back to the EatOne homepage."
+      />
+    );
   return (
     <section className="section policy">
       <span className="eyebrow">THE HELPFUL DETAILS</span>

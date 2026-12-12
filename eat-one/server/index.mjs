@@ -1456,9 +1456,19 @@ app.put("/api/admin/settings", async (req, res) => {
   ]);
   res.json({ settings: old });
 });
-app.use("/api", (req, res) =>
-  res.status(404).json({ error: "API route not found." }),
-);
+app.use("/api", (req, res) => {
+  if (
+    req.method === "GET" &&
+    String(req.headers.accept || "").includes("text/html") &&
+    !req.xhr
+  ) {
+    const file = production || process.env.SERVE_BUILT === "true"
+      ? path.join(root, "dist/404.html")
+      : path.join(root, "public/404.html");
+    if (fs.existsSync(file)) return res.status(404).sendFile(file);
+  }
+  return res.status(404).json({ error: "API route not found." });
+});
 app.use(
   "/uploads",
   express.static(uploadRoot, {

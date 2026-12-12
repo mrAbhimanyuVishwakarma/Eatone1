@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#304b32" />
+    <meta http-equiv="refresh" content="4;url=/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>EatOne — Page Not Found</title>
+    <style>
+      @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/font-1.ttf) format('truetype'); }
+      @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(/fonts/font-3.ttf) format('truetype'); }
+      @font-face { font-family: 'DM Serif Display'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/font-6.ttf) format('truetype'); }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        font-family: 'DM Sans', Arial, sans-serif;
+        color: #304532;
+        background: radial-gradient(circle at top right, #e8edda 0%, #fcf9f1 55%);
+      }
+      .card {
+        width: 100%;
+        max-width: 540px;
+        background: #fffdf7;
+        border: 1px solid #dce0ce;
+        border-radius: 16px;
+        padding: 40px 32px;
+        text-align: center;
+        box-shadow: 0 22px 60px rgba(48, 75, 50, 0.08);
+      }
+      .logo { width: 148px; height: auto; margin: 0 auto 24px; display: block; }
+      .badge {
+        display: inline-block;
+        padding: 8px 18px;
+        border-radius: 999px;
+        background: #e8edda;
+        color: #304b32;
+        font-family: 'DM Serif Display', Georgia, serif;
+        font-size: 18px;
+        margin-bottom: 16px;
+      }
+      .eyebrow {
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 1.8px;
+        color: #59624f;
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-family: 'DM Serif Display', Georgia, serif;
+        font-weight: 400;
+        font-size: clamp(30px, 4vw, 40px);
+        line-height: 1.1;
+        margin: 0 0 14px;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.75;
+        color: #59624f;
+      }
+      .countdown { font-size: 12px; color: #536047; margin-bottom: 10px; }
+      .bar-wrap {
+        max-width: 320px;
+        height: 5px;
+        margin: 0 auto 24px;
+        border-radius: 999px;
+        background: #e3e7d5;
+        overflow: hidden;
+      }
+      .bar {
+        height: 100%;
+        width: 0%;
+        background: #304b32;
+        transition: width 0.9s linear;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 14px 24px;
+        background: #304b32;
+        color: #fffdf2;
+        border-radius: 4px;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .btn:hover { background: #49613a; }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="alert">
+      <a href="/" aria-label="EatOne home">
+        <img class="logo" src="/images/eatone-logo.png" alt="EatOne — Healthy Delight Everyday" />
+      </a>
+      <div class="badge">404</div>
+      <span class="eyebrow">OFF THE SNACK TRAIL</span>
+      <h1>We couldn’t find that page.</h1>
+      <p>The link may have moved or doesn’t exist. We’re taking you right back to the EatOne homepage.</p>
+      <div class="countdown">Redirecting to EatOne homepage in <strong id="sec">4</strong>s…</div>
+      <div class="bar-wrap"><div class="bar" id="bar"></div></div>
+      <a class="btn" href="/">Go to Homepage</a>
+    </main>
+    <script>
+      (function () {
+        var total = 4, left = 4;
+        var secEl = document.getElementById('sec');
+        var barEl = document.getElementById('bar');
+        var timer = setInterval(function () {
+          left -= 1;
+          if (secEl) secEl.textContent = String(Math.max(0, left));
+          if (barEl) barEl.style.width = (((total - left) / total) * 100) + '%';
+          if (left <= 0) {
+            clearInterval(timer);
+            window.location.replace('/');
+          }
+        }, 1000);
+      })();
+    </script>
+  </body>
+</html>

@@ -470,13 +470,28 @@ test("carts are isolated per authenticated user and reject unauthenticated acces
     { id: "makhana-1", weight: "100g", quantity: 2 },
   ]);
 
-  // Invalid cart payloads are rejected
+  // Invalid cart payloads (including > 3 packs total per product) are rejected
   assert.equal(
     (
       await req("/cart", {
         method: "PUT",
         cookie: cookieA,
         body: { items: [{ id: "makhana-1", quantity: 25 }] },
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await req("/cart", {
+        method: "PUT",
+        cookie: cookieA,
+        body: {
+          items: [
+            { id: "makhana-1", weight: "500 g", quantity: 3 },
+            { id: "makhana-1", weight: "1 kg", quantity: 1 },
+          ],
+        },
       })
     ).status,
     400,

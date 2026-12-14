@@ -51,10 +51,18 @@ app.use(
       ? {
           directives: {
             defaultSrc: ["'self'"],
-            scriptSrc: ["'self'", "https://checkout.razorpay.com"],
+            scriptSrc: [
+              "'self'",
+              "https://checkout.razorpay.com",
+              "https://va.vercel-scripts.com",
+            ],
             styleSrc: ["'self'", "'unsafe-inline'"],
             imgSrc: ["'self'", "data:", "https:"],
-            connectSrc: ["'self'", "https://api.razorpay.com"],
+            connectSrc: [
+              "'self'",
+              "https://api.razorpay.com",
+              "https://vitals.vercel-insights.com",
+            ],
             frameSrc: [
               "https://api.razorpay.com",
               "https://checkout.razorpay.com",
@@ -203,11 +211,15 @@ const parseProduct = (p) => ({
   mrp: Number(p.mrp),
   stock: Number(p.stock),
   featured: !!p.featured,
+  badge: p.badge || "",
+  pieces: p.pieces || "",
+  highlights: p.highlights || "",
   nutrition: JSON.parse(p.nutrition),
   variants: parseVariants(p.variants),
 });
 const parseOrder = (o) => ({
   ...o,
+  tracking_url: o.tracking_url || "",
   total: Number(o.total),
   shipping: Number(o.shipping),
   discount: Number(o.discount || 0),
@@ -492,21 +504,28 @@ app.put("/api/address", requireUser, async (req, res) => {
   );
   res.json({ address: a });
 });
+const MAX_PACKS_PER_PRODUCT = 3;
 function cartItemsValue(raw) {
   if (!Array.isArray(raw)) throw fail("Cart items must be an array.");
   if (raw.length > 30) throw fail("Cart cannot exceed 30 items.");
   const seen = new Map();
+  const perProduct = new Map();
   for (const x of raw) {
     if (!x || typeof x !== "object") throw fail("Invalid cart item.");
     const id = str(x.id, "Product", 1, 80);
     const weight = x.weight ? str(x.weight, "Pack size", 1, 50) : "";
-    const quantity = int(x.quantity, "Quantity", 1, 20);
+    const quantity = int(x.quantity, "Quantity", 1, MAX_PACKS_PER_PRODUCT);
+    const nextProductTotal = (perProduct.get(id) || 0) + quantity;
+    if (nextProductTotal > MAX_PACKS_PER_PRODUCT) {
+      throw fail(`Maximum ${MAX_PACKS_PER_PRODUCT} packs per product. Contact us on WhatsApp for bulk orders.`);
+    }
+    perProduct.set(id, nextProductTotal);
     const key = `${id}::${normWeight(weight)}`;
     const prev = seen.get(key);
     seen.set(key, {
       id,
       ...(weight ? { weight } : {}),
-      quantity: Math.min(20, (prev ? prev.quantity : 0) + quantity),
+      quantity: (prev ? prev.quantity : 0) + quantity,
     });
   }
   return [...seen.values()];
@@ -650,12 +669,19 @@ app.post("/api/checkout", checkoutLimit, requireOrderOwnerSession, async (req, r
   )
     throw fail("Add between 1 and 30 items.");
   const cart = new Map();
+  const perProduct = new Map();
   for (const x of req.body.items) {
     const id = str(x.id, "Product", 1, 80);
     const weight = x.weight ? str(x.weight, "Pack size", 1, 50) : "";
     const cartKey = `${id}::${normWeight(weight)}`;
     if (cart.has(cartKey)) throw fail("Duplicate cart item.");
-    cart.set(cartKey, { id, weight, quantity: int(x.quantity, "Quantity", 1, 20) });
+    const quantity = int(x.quantity, "Quantity", 1, MAX_PACKS_PER_PRODUCT);
+    const nextTotal = (perProduct.get(id) || 0) + quantity;
+    if (nextTotal > MAX_PACKS_PER_PRODUCT) {
+      throw fail(`Maximum ${MAX_PACKS_PER_PRODUCT} packs per product. Contact us on WhatsApp for bulk orders.`);
+    }
+    perProduct.set(id, nextTotal);
+    cart.set(cartKey, { id, weight, quantity });
   }
   let order = await transaction(async (q) => {
     const [existing] = await q("SELECT * FROM orders WHERE idempotency_key=?", [
@@ -1185,6 +1211,9 @@ const fields = [
   "allergens",
   "nutrition",
   "benefits",
+  "badge",
+  "pieces",
+  "highlights",
   "shelf_life",
   "storage",
   "status",
@@ -1257,6 +1286,9 @@ function productValue(b) {
     allergens: str(b.allergens, "Allergens", 1, 1000),
     nutrition: JSON.stringify(nutrition),
     benefits: str(b.benefits || "", "Product highlights", 0, 2000),
+    badge: str(b.badge || "", "Badge label", 0, 40),
+    pieces: str(b.pieces || "", "Piece count", 0, 40),
+    highlights: str(b.highlights || "", "Product promises", 0, 1000),
     shelf_life: str(b.shelf_life, "Shelf life", 1, 200),
     storage: str(b.storage, "Storage", 1, 500),
     status,
@@ -1357,6 +1389,10 @@ app.put("/api/admin/orders/:id", async (req, res) => {
     delivered: [],
   };
   const tracking = str(req.body.tracking || "", "Tracking", 0, 300);
+  const trackingUrl = str(req.body.trackingUrl || "", "Tracking link", 0, 500);
+  if (trackingUrl && !/^https?:\/\//i.test(trackingUrl)) {
+    throw fail("Tracking link must start with https:// or http://.");
+  }
   await transaction(async (q) => {
     const [o] = await q(
       "SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
@@ -1369,9 +1405,10 @@ app.put("/api/admin/orders/:id", async (req, res) => {
       throw fail("Invalid order status transition.", 409);
     if (status === "shipped" && !tracking)
       throw fail("Add courier and tracking details before shipping.");
-    await q("UPDATE orders SET status=?,tracking=? WHERE id=?", [
+    await q("UPDATE orders SET status=?,tracking=?,tracking_url=? WHERE id=?", [
       status,
       tracking,
+      trackingUrl,
       o.id,
     ]);
   });
@@ -1450,11 +1487,79 @@ app.put("/api/admin/settings", async (req, res) => {
       role: str(r.role || "", "Role or city", 0, 80),
     }));
   }
+  if ("productCategories" in b) {
+    const raw = Array.isArray(b.productCategories)
+      ? b.productCategories
+      : String(b.productCategories || "").split(/\r?\n|,/);
+    old.productCategories = [...new Set(
+      raw
+        .map((c) => str(c, "Category", 0, 40))
+        .filter((c) => c && c.toLowerCase() !== "all snacks"),
+    )].slice(0, 12);
+  }
+  if ("productOccasions" in b) {
+    const raw = Array.isArray(b.productOccasions)
+      ? b.productOccasions
+      : String(b.productOccasions || "").split(/\r?\n|,/);
+    old.productOccasions = [...new Set(
+      raw
+        .map((o) => str(o, "Occasion", 0, 40))
+        .filter((o) => o && o.toLowerCase() !== "all occasions"),
+    )].slice(0, 12);
+  }
+  if ("crunchCards" in b) {
+    const raw = Array.isArray(b.crunchCards)
+      ? b.crunchCards
+      : JSON.parse(str(b.crunchCards || "[]", "Crunch cards", 0, 20000));
+    if (!Array.isArray(raw)) throw fail("Invalid crunch cards list.");
+    old.crunchCards = raw.slice(0, 6).map((c) => ({
+      name: str(c.name || "", "Card category", 1, 60),
+      sub: str(c.sub || "", "Card subtitle", 0, 120),
+      image: str(c.image || "", "Card image", 0, 500),
+      cls: ["peach", "green", "yellow"].includes(c.cls) ? c.cls : "peach",
+    }));
+  }
+  if ("featuredBadgeText" in b) {
+    old.featuredBadgeText = str(b.featuredBadgeText || "THE GOOD STUFF", "Featured badge", 0, 40) || "THE GOOD STUFF";
+  }
+  if ("heroOrder" in b) {
+    const raw = Array.isArray(b.heroOrder)
+      ? b.heroOrder
+      : String(b.heroOrder || "").split(/\r?\n|,/);
+    old.heroOrder = [...new Set(raw.map((s) => str(s, "Hero slug", 0, 120)).filter(Boolean))].slice(0, 20);
+  }
   await query("UPDATE settings SET value=? WHERE id=?", [
     JSON.stringify(old),
     "store",
   ]);
   res.json({ settings: old });
+});
+app.post("/api/admin/credentials", async (req, res) => {
+  const currentPassword = str(req.body?.currentPassword, "Current password", 1, 128);
+  const [u] = await query("SELECT * FROM users WHERE id=?", [req.user.id]);
+  if (!u || !(await checkPassword(currentPassword, u.password))) {
+    throw fail("Current password is incorrect.", 401);
+  }
+  const nextEmail = req.body?.email ? emailValue(req.body.email) : u.email;
+  if (nextEmail !== u.email) {
+    const [taken] = await query("SELECT id FROM users WHERE email=? AND id<>?", [
+      nextEmail,
+      u.id,
+    ]);
+    if (taken) throw fail("That email address is already in use.", 409);
+  }
+  const nextPassword = req.body?.newPassword
+    ? await hashPassword(str(req.body.newPassword, "New password", 12, 128))
+    : u.password;
+  await query("UPDATE users SET email=?, password=? WHERE id=?", [
+    nextEmail,
+    nextPassword,
+    u.id,
+  ]);
+  res.json({
+    ok: true,
+    user: { id: u.id, email: nextEmail, name: u.name, role: u.role },
+  });
 });
 app.use("/api", (req, res) => {
   if (
@@ -1465,7 +1570,11 @@ app.use("/api", (req, res) => {
     const file = production || process.env.SERVE_BUILT === "true"
       ? path.join(root, "dist/404.html")
       : path.join(root, "public/404.html");
-    if (fs.existsSync(file)) return res.status(404).sendFile(file);
+    return res.status(404).sendFile(file, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ error: "API route not found." });
+      }
+    });
   }
   return res.status(404).json({ error: "API route not found." });
 });
@@ -1503,6 +1612,25 @@ app.use((err, req, res, next) => {
         ? 400
         : 500);
   if (status >= 500) console.error(err.message);
+  if (
+    req.method === "GET" &&
+    String(req.headers.accept || "").includes("text/html") &&
+    !req.xhr
+  ) {
+    const file = production || process.env.SERVE_BUILT === "true"
+      ? path.join(root, "dist/500.html")
+      : path.join(root, "public/500.html");
+    return res.status(status).sendFile(file, (sendErr) => {
+      if (sendErr && !res.headersSent) {
+        res.status(status).json({
+          error:
+            status >= 500
+              ? "Something went wrong. Please try again."
+              : err.message,
+        });
+      }
+    });
+  }
   res.status(status).json({
     error:
       status >= 500

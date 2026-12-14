@@ -19,6 +19,7 @@
     "admin": "node --env-file-if-exists=.env server/create-admin.mjs"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "@vercel/blob": "^2.9.0",
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",

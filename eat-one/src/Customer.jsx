@@ -38,7 +38,7 @@ export function Login({ admin = false }) {
   const next =
     rawNext?.startsWith("/") && !rawNext.startsWith("//")
       ? rawNext
-      : admin
+      : admin || user?.role === "admin"
         ? "/admin"
         : "/account";
   if (user && (!admin || user.role === "admin"))
@@ -112,7 +112,13 @@ export function Login({ admin = false }) {
                 "This account does not have administrator access.",
               );
             setUser(d.user);
-            navigate(next);
+            navigate(
+              rawNext?.startsWith("/") && !rawNext.startsWith("//")
+                ? rawNext
+                : d.user.role === "admin"
+                  ? "/admin"
+                  : "/account",
+            );
           } catch (e) {
             setError(e.message);
           } finally {
@@ -361,9 +367,6 @@ export function Account() {
           [MapPin, "Delivery address", "/account/address"],
           [LockKeyhole, "Security", "/account/security"],
           [Heart, "My wishlist", "/wishlist"],
-          ...(user.role === "admin"
-            ? [[LayoutDashboard, "Admin dashboard", "/admin"]]
-            : []),
         ].map(([I, title, to]) => (
           <Link className={route === to ? "active" : ""} to={to} key={to}>
             <I size={18} />
@@ -520,7 +523,33 @@ export function Account() {
     </section>
   );
 }
+const COURIER_PARTNERS = [
+  { name: "Delhivery", build: (id) => (id ? `https://www.delhivery.com/track/package/${encodeURIComponent(id)}` : "") },
+  { name: "Shiprocket", build: (id) => (id ? `https://shiprocket.co/tracking/${encodeURIComponent(id)}` : "") },
+  { name: "DTDC", build: (id) => (id ? `https://www.dtdc.in/tracking/shipment-tracking.asp?strCnno=${encodeURIComponent(id)}` : "") },
+  { name: "Blue Dart", build: (id) => (id ? `https://www.bluedart.com/tracking?trackFor=0&trackNo=${encodeURIComponent(id)}` : "") },
+  { name: "India Post", build: () => "https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx" },
+  { name: "Porter", build: () => "https://porter.in/" },
+  { name: "Custom / Other", build: () => "" },
+];
+function extractTrackingId(tracking) {
+  const s = String(tracking || "").trim();
+  if (!s) return "";
+  const parts = s.split("·").map((p) => p.trim()).filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : s;
+}
+function resolveTrackingUrl(o) {
+  if (o?.tracking_url) return o.tracking_url;
+  const m = String(o?.tracking || "").match(/https?:\/\/\S+/i);
+  return m ? m[0] : "";
+}
+function buildCourierUrl(courierName, trackingText) {
+  const partner = COURIER_PARTNERS.find((p) => p.name === courierName);
+  if (!partner) return "";
+  return partner.build(extractTrackingId(trackingText));
+}
 export function TrackOrder() {
+  const { config, toast } = useStore();
   const [order, setOrder] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [guestOrders, setGuestOrders] = useState([]);
   const [guestError, setGuestError] = useState("");
@@ -556,15 +585,56 @@ export function TrackOrder() {
     {order && <article className="order-card">
       <div className="order-heading"><div><strong>{order.id}</strong><small>{new Date(order.created_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</small></div><span className={`status ${order.status}`}>{order.status}</span><strong>{money(order.total)}</strong></div>
       <div className="order-progress">{steps.map((step, index) => <div className={steps.indexOf(order.status) >= index ? "done" : ""} key={step}><span>{steps.indexOf(order.status) >= index ? <Check size={12}/> : index + 1}</span>{step}</div>)}</div>
-      {order.tracking && <p><strong>Courier tracking:</strong> {order.tracking}</p>}
+      {order.tracking && (
+        <div className="tracking-box">
+          <p><strong>Courier tracking:</strong> {order.tracking}</p>
+          <div className="tracking-actions">
+            <button
+              type="button"
+              className="outline-button"
+              onClick={() => {
+                navigator.clipboard?.writeText(extractTrackingId(order.tracking));
+                toast("Tracking ID copied.");
+              }}
+            >
+              Copy ID
+            </button>
+            {resolveTrackingUrl(order) && (
+              <a
+                className="button"
+                href={resolveTrackingUrl(order)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Track on courier site <ArrowUpRight size={15} />
+              </a>
+            )}
+            <a
+              className="text-link"
+              href={`https://wa.me/${config?.settings?.whatsapp || "918618401072"}?text=${encodeURIComponent(`Hi EatOne! Need help with order ${order.id}.`)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Need help? WhatsApp <ArrowUpRight size={14} />
+            </a>
+          </div>
+        </div>
+      )}
       <div className="order-items">{order.items.map((item) => <div key={item.id}><img src={item.image} alt=""/><span>{item.name}<small>{item.quantity} × {item.weight}</small></span><strong>{money(item.quantity * item.price)}</strong></div>)}</div>
     </article>}
   </section>;
 }
 export function OrderCard({ order: o, reload, admin = false }) {
-  const { toast } = useStore();
+  const { toast, config } = useStore();
   const [status, setStatus] = useState(o.status),
+    [courier, setCourier] = useState(() => {
+      const matched = COURIER_PARTNERS.find((p) =>
+        String(o.tracking || "").toLowerCase().startsWith(p.name.toLowerCase()),
+      );
+      return matched ? matched.name : "Custom / Other";
+    }),
     [tracking, setTracking] = useState(o.tracking),
+    [trackingUrl, setTrackingUrl] = useState(o.tracking_url || ""),
     [busy, setBusy] = useState(false);
   const steps = ["confirmed", "packing", "shipped", "delivered"];
   return (
@@ -665,7 +735,43 @@ export function OrderCard({ order: o, reload, admin = false }) {
           Shipping: {money(o.shipping)} · Payment: {o.payment_status}
         </p>
         {o.payment_mode === "upi_manual" && o.payment_id && <p>UPI transaction ID: {o.payment_id}</p>}
-        {o.tracking && <p>Tracking: {o.tracking}</p>}
+        {o.tracking && (
+          <div className="tracking-box">
+            <p>Tracking: {o.tracking}</p>
+            {!admin && (
+              <div className="tracking-actions">
+                <button
+                  type="button"
+                  className="outline-button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(extractTrackingId(o.tracking));
+                    toast("Tracking ID copied.");
+                  }}
+                >
+                  Copy ID
+                </button>
+                {resolveTrackingUrl(o) && (
+                  <a
+                    className="button"
+                    href={resolveTrackingUrl(o)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Track on courier site <ArrowUpRight size={15} />
+                  </a>
+                )}
+                <a
+                  className="text-link"
+                  href={`https://wa.me/${config?.settings?.whatsapp || "918618401072"}?text=${encodeURIComponent(`Hi EatOne! Need help with order ${o.id}.`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Need help? WhatsApp <ArrowUpRight size={14} />
+                </a>
+              </div>
+            )}
+          </div>
+        )}
       </details>
       {admin && ["paid", "test_paid"].includes(o.payment_status) && (
         <form
@@ -676,7 +782,7 @@ export function OrderCard({ order: o, reload, admin = false }) {
             try {
               await api("/admin/orders/" + o.id, {
                 method: "PUT",
-                body: { status, tracking },
+                body: { status, tracking, trackingUrl },
               });
               toast("Order updated.");
               reload();
@@ -696,12 +802,53 @@ export function OrderCard({ order: o, reload, admin = false }) {
             </select>
           </label>
           <label>
+            Courier partner
+            <select
+              value={courier}
+              onChange={(e) => {
+                const nextCourier = e.target.value;
+                setCourier(nextCourier);
+                const idOnly = extractTrackingId(tracking);
+                const nextTracking =
+                  nextCourier === "Custom / Other"
+                    ? idOnly
+                    : idOnly
+                      ? `${nextCourier} · ${idOnly}`
+                      : nextCourier;
+                setTracking(nextTracking);
+                const autoUrl = buildCourierUrl(nextCourier, idOnly);
+                if (autoUrl) setTrackingUrl(autoUrl);
+              }}
+            >
+              {COURIER_PARTNERS.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             Courier and tracking
             <input
               value={tracking}
-              onChange={(e) => setTracking(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setTracking(val);
+                const autoUrl = buildCourierUrl(courier, val);
+                if (autoUrl) setTrackingUrl(autoUrl);
+              }}
               placeholder="Courier · Tracking ID"
               maxLength={300}
+            />
+          </label>
+          <label className="full">
+            Tracking link (auto-filled or paste custom URL)
+            <input
+              type="url"
+              value={trackingUrl}
+              onChange={(e) => setTrackingUrl(e.target.value)}
+              placeholder="https://www.delhivery.com/track/package/..."
+              maxLength={500}
             />
           </label>
           <button className="button" disabled={busy}>

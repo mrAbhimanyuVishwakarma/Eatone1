@@ -22,9 +22,9 @@ import {
 import { api, money } from "./api";
 import { Admin } from "./Admin";
 import { Account, Checkout, Login, TrackOrder } from "./Customer";
-import { Home, Story, Journal, Newsletter } from "./Home";
+import { Home, About, Story, Journal, Newsletter } from "./Home";
 import BrownieCompanion from "./BrownieCompanion";
-import { ErrorPage } from "./ErrorPage";
+import { ErrorPage, recordLastValidRoute } from "./ErrorPage";
 export const Context = createContext();
 export const useStore = () => useContext(Context);
 export const categories = [
@@ -41,10 +41,20 @@ export const genres = [
   "On the go",
   "Gifting",
 ];
+export function getCategories(config) {
+  const custom = config?.settings?.productCategories;
+  const list = Array.isArray(custom) && custom.length ? custom : categories.slice(1);
+  return ["All snacks", ...new Set(list.filter((c) => c && c !== "All snacks"))];
+}
+export function getGenres(config) {
+  const custom = config?.settings?.productOccasions;
+  const list = Array.isArray(custom) && custom.length ? custom : genres.slice(1);
+  return ["All occasions", ...new Set(list.filter((g) => g && g !== "All occasions"))];
+}
 export function resolveVariant(p, weight) {
-  if (!p) return { weight: "", price: 0, mrp: 0 };
+  if (!p) return { weight: "", price: 0, mrp: 0, pieces: "" };
   const list = Array.isArray(p.variants) && p.variants.length ? p.variants : [];
-  if (!list.length) return { weight: p.weight, price: p.price, mrp: p.mrp };
+  if (!list.length) return { weight: p.weight, price: p.price, mrp: p.mrp, pieces: p.pieces || "" };
   const norm = (w) => String(w || "").trim().toLowerCase().replace(/\s+/g, "");
   if (weight) {
     const found = list.find((v) => norm(v.weight) === norm(weight));
@@ -56,21 +66,31 @@ export function cartItemKey(item) {
   return `${item.id}::${String(item.weight || "").trim().toLowerCase().replace(/\s+/g, "")}`;
 }
 const GUEST_CART_KEY = "eatone-cart-guest";
+export const MAX_PACKS_PER_PRODUCT = 3;
+export function bulkWhatsappUrl(config, productName = "") {
+  const digits = config?.settings?.whatsapp || "918618401072";
+  const msg = productName
+    ? `Hi EatOne! I'd like to place a bulk order (more than ${MAX_PACKS_PER_PRODUCT} packs) for ${productName}.`
+    : `Hi EatOne! I'd like to place a bulk order (more than ${MAX_PACKS_PER_PRODUCT} packs).`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
 function sanitizeCartList(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (i) =>
-        i &&
-        typeof i.id === "string" &&
-        Number.isInteger(i.quantity) &&
-        i.quantity > 0,
-    )
-    .map((i) => ({
+  const perProduct = new Map();
+  const result = [];
+  for (const i of raw) {
+    if (!i || typeof i.id !== "string" || !Number.isInteger(i.quantity) || i.quantity <= 0) continue;
+    const used = perProduct.get(i.id) || 0;
+    const allowed = Math.min(MAX_PACKS_PER_PRODUCT - used, i.quantity);
+    if (allowed <= 0) continue;
+    perProduct.set(i.id, used + allowed);
+    result.push({
       id: i.id,
-      quantity: Math.min(20, i.quantity),
+      quantity: allowed,
       ...(typeof i.weight === "string" && i.weight ? { weight: i.weight } : {}),
-    }));
+    });
+  }
+  return result;
 }
 function readGuestCart() {
   try {
@@ -84,13 +104,18 @@ function readGuestCart() {
 }
 function mergeCartLists(primary, secondary) {
   const map = new Map();
+  const perProduct = new Map();
   for (const item of [...primary, ...secondary]) {
+    const used = perProduct.get(item.id) || 0;
+    const allowed = Math.min(MAX_PACKS_PER_PRODUCT - used, item.quantity);
+    if (allowed <= 0) continue;
+    perProduct.set(item.id, used + allowed);
     const k = cartItemKey(item);
     const prev = map.get(k);
     map.set(k, {
       id: item.id,
       ...(item.weight ? { weight: item.weight } : {}),
-      quantity: Math.min(20, (prev ? prev.quantity : 0) + item.quantity),
+      quantity: (prev ? prev.quantity : 0) + allowed,
     });
   }
   return [...map.values()];
@@ -241,21 +266,104 @@ export default function App() {
     }
   }, [notice]);
   useEffect(() => {
-    document.title = route.startsWith("/admin")
-      ? "Admin · EatOne"
-      : route.startsWith("/shop")
-        ? "Shop our snacks · EatOne"
-        : "EatOne — A little crunch. A lot of joy.";
-  }, [route]);
+    const p = route.split("?")[0];
+    const origin = window.location.origin;
+    const slug = p.startsWith("/product/") ? decodeURIComponent(p.slice(9)) : "";
+    const prod = slug ? products.find((item) => item.slug === slug) : null;
+    const isPrivate = p.startsWith("/admin") || p.startsWith("/account") || p === "/checkout" || p === "/login" || p === "/wishlist";
+    const meta = p.startsWith("/admin")
+      ? { title: "Admin · EatOne", desc: "EatOne store administration." }
+      : prod
+        ? {
+            title: `${prod.name} | eatone.store — EatOne`,
+            desc: prod.description || "Handmade sugar-free snacks from eatone.store.",
+            image: prod.image?.startsWith("http") ? prod.image : `${origin}${prod.image || "/images/eatone-logo.png"}`,
+          }
+        : p === "/shop"
+          ? {
+              title: "Shop Sugar-Free Laddoos, Granola & Seed Blends | eatone.store",
+              desc: "Browse handmade sugar-free laddoos, dry-fruit blends, biotin powder, and weight-management granola on eatone.store.",
+            }
+          : p === "/our-story"
+            ? {
+                title: "Our Story — Small-Batch Kitchen in Bangalore | eatone.store",
+                desc: "Discover how EatOne (eatone.store) crafts sugar-free laddoos and healthy snacks with nuts, seeds, dates, and pure ghee.",
+              }
+            : p === "/journal"
+              ? {
+                  title: "The Snack Journal | eatone.store — EatOne",
+                  desc: "Ingredient notes, mindful snacking rituals, and recipes from the eatone.store kitchen.",
+                }
+              : p === "/faq"
+                ? {
+                    title: "Frequently Asked Questions | eatone.store — EatOne",
+                    desc: "Answers on eatone.store delivery across India, UPI payments, storage, ingredients, and allergens.",
+                  }
+                : p === "/contact"
+                  ? {
+                      title: "Contact EatOne | eatone.store",
+                      desc: "Reach the EatOne team on WhatsApp, email, or Instagram for orders, bulk packs, and ingredient questions.",
+                    }
+                  : p === "/about"
+                    ? {
+                        title: "About eatone.store — Sugar-Free Laddoos & Healthy Snacks",
+                        desc: "Learn about eatone.store — handmade sugar-free laddoos, dry-fruit blends, biotin powder, and weight-management granola crafted in Bangalore.",
+                      }
+                    : p === "/track-order"
+                    ? {
+                        title: "Track Your Order | eatone.store — EatOne",
+                        desc: "Check live order status and courier tracking for your eatone.store snack delivery.",
+                      }
+                    : {
+                        title: "eatone.store — EatOne Sugar-Free Ladoos, Granola & Healthy Snacks",
+                        desc: "Shop eatone.store for handmade sugar-free laddoos, dry-fruit blends, biotin powder, and weight-management granola. No added sugar, no jaggery, no preservatives.",
+                      };
+    document.title = meta.title;
+    const setMeta = (selector, attr, val) => {
+      const el = document.querySelector(selector);
+      if (el && val) el.setAttribute(attr, val);
+    };
+    setMeta('meta[name="description"]', "content", meta.desc);
+    setMeta('meta[name="robots"]', "content", isPrivate ? "noindex, nofollow" : "index, follow");
+    setMeta('link[rel="canonical"]', "href", `${origin}${p === "/" ? "/" : p}`);
+    setMeta('meta[property="og:title"]', "content", meta.title);
+    setMeta('meta[property="og:description"]', "content", meta.desc);
+    setMeta('meta[property="og:url"]', "content", `${origin}${p === "/" ? "/" : p}`);
+    if (meta.image) setMeta('meta[property="og:image"]', "content", meta.image);
+    setMeta('meta[name="twitter:title"]', "content", meta.title);
+    setMeta('meta[name="twitter:description"]', "content", meta.desc);
+    const isKnown =
+      p === "/" ||
+      p === "/shop" ||
+      p.startsWith("/product/") ||
+      p === "/wishlist" ||
+      p === "/login" ||
+      p === "/checkout" ||
+      p === "/track-order" ||
+      p.startsWith("/account") ||
+      p.startsWith("/admin") ||
+      p === "/our-story" ||
+      p === "/about" ||
+      p === "/journal" ||
+      p === "/faq" ||
+      p === "/contact" ||
+      p.startsWith("/policies/");
+    if (isKnown) recordLastValidRoute(route);
+  }, [route, products]);
   function add(p, selectedWeight) {
     const v = resolveVariant(p, selectedWeight);
     const targetKey = cartItemKey({ id: p.id, weight: v.weight });
+    let blockedReason = "";
     setCart((c) => {
       const totalForProduct = c
         .filter((x) => x.id === p.id)
         .reduce((sum, x) => sum + x.quantity, 0);
+      if (totalForProduct >= MAX_PACKS_PER_PRODUCT) {
+        blockedReason = `Max ${MAX_PACKS_PER_PRODUCT} packs per item. Message us on WhatsApp for bulk orders!`;
+        return c;
+      }
       if (totalForProduct >= p.stock) {
-        toast("That’s all the stock available right now.");
+        blockedReason = "That’s all the stock available right now.";
         return c;
       }
       const old = c.find((x) => cartItemKey(x) === targetKey || (!x.weight && x.id === p.id && targetKey === cartItemKey({ id: p.id, weight: resolveVariant(p).weight })));
@@ -267,7 +375,7 @@ export default function App() {
           )
         : [...c, { id: p.id, weight: v.weight, quantity: 1 }];
     });
-    toast("A little joy added to your bag.");
+    toast(blockedReason || "A little joy added to your bag.");
   }
   async function wish(id) {
     if (!user) {
@@ -334,7 +442,7 @@ export default function App() {
               Shop by category <ChevronDown size={13} />
             </Link>
             <div className="dropdown">
-              {categories.slice(1).map((c) => (
+              {getCategories(config).slice(1).map((c) => (
                 <Link key={c} to={"/shop?category=" + encodeURIComponent(c)}>
                   {c}
                   <ArrowUpRight size={15} />
@@ -400,7 +508,6 @@ export default function App() {
               ["Track order", "/track-order"],
               ["Your account", user ? "/account" : "/login"],
               ["Wishlist", "/wishlist"],
-              ...(user?.role === "admin" ? [["Admin dashboard", "/admin"]] : []),
             ].map(([l, to]) => (
               <Link key={to} to={to}>
                 {l}
@@ -475,6 +582,8 @@ export default function App() {
           <Admin />
         ) : pathname === "/our-story" ? (
           <Story />
+        ) : pathname === "/about" ? (
+          <About />
         ) : pathname === "/journal" ? (
           <Journal />
         ) : pathname === "/faq" ? (
@@ -488,7 +597,7 @@ export default function App() {
             code="404"
             eyebrow="OFF THE SNACK TRAIL"
             title="A little off the snack trail"
-            description="That page doesn’t exist. Taking you back to the EatOne homepage."
+            description="That page doesn’t exist. Taking you back to where you left off."
           />
         )}
       </main>
@@ -503,17 +612,18 @@ export default function App() {
   );
 }
 export function ProductCard({ p }) {
-  const { add, wish, wishlist } = useStore();
-  const variants = p.variants?.length ? p.variants : [{ weight: p.weight, price: p.price, mrp: p.mrp }];
+  const { add, wish, wishlist, config } = useStore();
+  const variants = p.variants?.length ? p.variants : [{ weight: p.weight, price: p.price, mrp: p.mrp, pieces: p.pieces || "" }];
   const [selectedWeight, setSelectedWeight] = useState(variants[0].weight);
   const active = resolveVariant(p, selectedWeight);
+  const badgeText = p.badge || (p.featured ? config?.settings?.featuredBadgeText || "THE GOOD STUFF" : "");
   return (
     <article className="product-card">
       <div className="product-photo">
         <Link to={"/product/" + p.slug}>
           <img src={p.image} alt={p.name} loading="lazy" />
         </Link>
-        {p.featured && <span className="product-badge">THE GOOD STUFF</span>}
+        {badgeText && <span className="product-badge">{badgeText}</span>}
         <button
           className={
             "wish-button " + (wishlist.includes(p.id) ? "selected" : "")
@@ -564,7 +674,7 @@ export function ProductCard({ p }) {
   );
 }
 function Shop() {
-  const { products, route } = useStore();
+  const { products, route, config } = useStore();
   const params = new URLSearchParams(route.split("?")[1]);
   const [category, setCategory] = useState(
       params.get("category") || "All snacks",
@@ -574,7 +684,7 @@ function Shop() {
     [sort, setSort] = useState("featured");
   useEffect(() => setCategory(params.get("category") || "All snacks"), [route]);
   const cats = [
-    ...new Set([...categories, ...products.map((p) => p.category)]),
+    ...new Set([...getCategories(config), ...products.map((p) => p.category)]),
   ];
   const filtered = products
     .filter(
@@ -644,7 +754,7 @@ function Shop() {
           <label>
             Snack by occasion{" "}
             <select value={genre} onChange={(e) => setGenre(e.target.value)}>
-              {[...new Set([...genres, ...products.map((p) => p.genre)])].map(
+              {[...new Set([...getGenres(config), ...products.map((p) => p.genre)])].map(
                 (g) => (
                   <option key={g}>{g}</option>
                 ),
@@ -680,7 +790,7 @@ function Shop() {
   );
 }
 function Product({ slug }) {
-  const { products, add, wish, wishlist } = useStore();
+  const { products, add, wish, wishlist, cart, config } = useStore();
   const [tab, setTab] = useState("ingredients");
   const p = products.find((p) => p.slug === slug);
   const variants = p?.variants?.length
@@ -704,10 +814,14 @@ function Product({ slug }) {
         code="404"
         eyebrow="SNACK UNAVAILABLE"
         title="This snack is taking a break"
-        description="It may be unavailable or not yet published. Taking you back to the EatOne homepage."
+        description="It may be unavailable or not yet published."
       />
     );
   const active = resolveVariant(p, selectedWeight || variants[0]?.weight);
+  const inBagForProduct = cart
+    .filter((x) => x.id === p.id)
+    .reduce((sum, x) => sum + x.quantity, 0);
+  const atMaxLimit = inBagForProduct >= MAX_PACKS_PER_PRODUCT;
   return (
     <section className="section">
       <div className="breadcrumbs">
@@ -747,10 +861,10 @@ function Product({ slug }) {
               </div>
             </div>
           )}
-          {p.benefits && (
+          {(p.benefits || p.highlights) && (
             <div className="product-highlights">
-              {p.benefits
-                .split("\n")
+              {[...(p.benefits ? p.benefits.split("\n") : []), ...(p.highlights ? p.highlights.split("\n") : [])]
+                .map((t) => t.trim())
                 .filter(Boolean)
                 .map((t) => (
                   <span key={t}>
@@ -766,7 +880,11 @@ function Product({ slug }) {
               disabled={!p.stock}
               onClick={() => add(p, active.weight)}
             >
-              {p.stock ? "Add to your snack bag" : "Back soon"}
+              {!p.stock
+                ? "Back soon"
+                : atMaxLimit
+                  ? `Max ${MAX_PACKS_PER_PRODUCT} packs in bag`
+                  : "Add to your snack bag"}
               <ShoppingBag size={18} />
             </button>
             <button
@@ -935,10 +1053,26 @@ function Cart({ close }) {
           </button>
         </div>
         {!rows.length ? (
-          <Empty
-            title="A little empty. For now."
-            description="Your next favourite snack is waiting to be discovered."
-          />
+          <div className="cart-empty-wrap">
+            <Empty
+              title="A little empty. For now."
+              description="Your next favourite snack is waiting to be discovered."
+              onAction={() => {
+                close();
+                history.pushState({}, "", "/shop");
+                dispatchEvent(new PopStateEvent("popstate"));
+                window.scrollTo({ top: 0, behavior: "instant" });
+              }}
+            />
+            <Link
+              className="outline-button"
+              to="/track-order"
+              onClick={close}
+              style={{ marginTop: -40, alignSelf: "center" }}
+            >
+              Track order <Package size={16} />
+            </Link>
+          </div>
         ) : (
           <>
             <p className="shipping-progress">
@@ -973,22 +1107,39 @@ function Cart({ close }) {
                           <span>{i.quantity}</span>
                           <button
                             aria-label={"Increase " + i.p.name}
-                            disabled={
-                              i.quantity >= i.p.stock || i.quantity >= 20
-                            }
-                            onClick={() =>
+                            disabled={i.quantity >= i.p.stock}
+                            onClick={() => {
+                              const totalForProduct = cart
+                                .filter((x) => x.id === i.p.id)
+                                .reduce((sum, x) => sum + x.quantity, 0);
+                              if (totalForProduct >= MAX_PACKS_PER_PRODUCT) {
+                                toast(`Max ${MAX_PACKS_PER_PRODUCT} packs per item. Message us on WhatsApp for bulk orders!`);
+                                return;
+                              }
                               setCart((c) =>
                                 c.map((x) =>
                                   cartItemKey(x) === i.key
                                     ? { ...x, quantity: x.quantity + 1 }
                                     : x,
                                 ),
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Plus size={13} />
                           </button>
                         </div>
+                        {cart
+                          .filter((x) => x.id === i.p.id)
+                          .reduce((sum, x) => sum + x.quantity, 0) >= MAX_PACKS_PER_PRODUCT && (
+                          <a
+                            href={bulkWhatsappUrl(config, i.p.name)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="cart-bulk-link"
+                          >
+                            Need more than {MAX_PACKS_PER_PRODUCT}? WhatsApp for bulk orders <ArrowUpRight size={12} />
+                          </a>
+                        )}
                       </div>
                       <strong>{money(i.quantity * i.v.price)}</strong>
                     </>
@@ -1040,7 +1191,7 @@ function Policy({ kind }) {
         code="404"
         eyebrow="PAGE NOT FOUND"
         title="We couldn’t find that policy"
-        description="That policy page doesn’t exist. Taking you back to the EatOne homepage."
+        description="That policy page doesn’t exist."
       />
     );
   return (
@@ -1114,53 +1265,68 @@ function Footer() {
         </div>
         <div>
           <h3>The good stuff</h3>
-          <Link to="/shop">Shop all snacks</Link>
+          <Link to="/our-story">Our story</Link>
+          <Link to="/about">About</Link>
+          <Link to="/shop">All snacks</Link>
           <Link to="/shop?category=Nutrition%20laddoos">Nutrition laddoos</Link>
           <Link to="/shop?category=Granola">Granola</Link>
-          <Link to="/our-story">Our story</Link>
         </div>
         <div>
           <h3>A little help</h3>
-          <Link to="/track-order">Track your order</Link>
-          <Link to="/faq">Frequently asked questions</Link>
-          <Link to="/contact">Contact us</Link>
-          <Link to="/policies/shipping">Shipping & delivery</Link>
-          <Link to="/policies/refunds">Returns & refunds</Link>
-          <Link to="/account">My account</Link>
+          <Link to="/faq">Frequently Asked Questions</Link>
+          <Link to="/policies/shipping">Shipping &amp; Delivery</Link>
+          <Link to="/policies/refunds">Returns &amp; Refunds</Link>
+          <Link to="/track-order">Track Your Order</Link>
+          <Link to="/contact">Contact</Link>
         </div>
-        <div>
+        <div className="footer-talk">
           <h3>Let’s talk snacks</h3>
+          <a href={"mailto:" + (s?.contactEmail || "eatonebusiness@gmail.com")}>
+            {s?.contactEmail || "eatonebusiness@gmail.com"}
+          </a>
+          <a
+            href={s?.instagram || "https://www.instagram.com/eat.one1/"}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Instagram <ArrowUpRight size={13} />
+          </a>
+          <a
+            href={"https://wa.me/" + (s?.whatsapp || "918618401072")}
+            target="_blank"
+            rel="noreferrer"
+          >
+            WhatsApp <ArrowUpRight size={13} />
+          </a>
           <p>
             <MapPin size={14} />
             {s?.businessAddress || "Bangalore, India"}
           </p>
-          <a href={"https://wa.me/" + (s?.whatsapp || "918618401072")}>
-            +91 861 840 1072 <ArrowUpRight size={14} />
-          </a>
-          {s?.contactEmail && (
-            <a href={"mailto:" + s.contactEmail}>{s.contactEmail}</a>
-          )}
-          {s?.website && (
-            <a href={s.website} target="_blank" rel="noreferrer">
-              {s.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-            </a>
-          )}
-          <p>Follow along with EatOne</p>
           {s?.fssai && <p>FSSAI: {s.fssai}</p>}
         </div>
       </div>
       <div className="footer-bottom">
         <span>
-          © {new Date().getFullYear()} EatOne. Made with a little extra love.
+          © {new Date().getFullYear()} EatOne. Made with a little extra love{" "}
+          <span className="footer-heart" aria-label="love">
+            ❤️
+          </span>
         </span>
         <div>
           <Link to="/policies/privacy">Privacy</Link>
           <Link to="/policies/terms">Terms</Link>
-          <Link to="/admin">
-            {user?.role === "admin" ? "Admin dashboard" : "Admin"}
-          </Link>
         </div>
-        <span>GOOD FOOD. GOOD MOOD.</span>
+        <span className="footer-dev">
+          Developed by -{" "}
+          <a
+            className="footer-dev-link"
+            href="https://mrabhimanyu.com"
+            target="_blank"
+            rel="noreferrer"
+          >
+            mrabhimanyu.com <ArrowUpRight size={13} />
+          </a>
+        </span>
       </div>
     </footer>
   );

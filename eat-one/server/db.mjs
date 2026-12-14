@@ -128,12 +128,16 @@ export async function initDB() {
     await pool.query(schema);
     await pool.query(`
       ALTER TABLE products
-        ADD COLUMN IF NOT EXISTS variants TEXT NOT NULL DEFAULT '[]'
+        ADD COLUMN IF NOT EXISTS variants TEXT NOT NULL DEFAULT '[]',
+        ADD COLUMN IF NOT EXISTS badge TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS pieces TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS highlights TEXT NOT NULL DEFAULT ''
     `);
     await pool.query(`
       ALTER TABLE orders
         ADD COLUMN IF NOT EXISTS coupon_code TEXT NOT NULL DEFAULT '',
-        ADD COLUMN IF NOT EXISTS discount INTEGER NOT NULL DEFAULT 0
+        ADD COLUMN IF NOT EXISTS discount INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS tracking_url TEXT NOT NULL DEFAULT ''
     `);
   } else {
     sqlite.exec(schema);
@@ -141,11 +145,19 @@ export async function initDB() {
       const productColumns = new Set(sqlite.prepare("PRAGMA table_info(products)").all().map(({ name }) => name));
       if (!productColumns.has("variants"))
         sqlite.exec("ALTER TABLE products ADD COLUMN variants TEXT NOT NULL DEFAULT '[]'");
+      if (!productColumns.has("badge"))
+        sqlite.exec("ALTER TABLE products ADD COLUMN badge TEXT NOT NULL DEFAULT ''");
+      if (!productColumns.has("pieces"))
+        sqlite.exec("ALTER TABLE products ADD COLUMN pieces TEXT NOT NULL DEFAULT ''");
+      if (!productColumns.has("highlights"))
+        sqlite.exec("ALTER TABLE products ADD COLUMN highlights TEXT NOT NULL DEFAULT ''");
       const columns = new Set(sqlite.prepare("PRAGMA table_info(orders)").all().map(({ name }) => name));
       if (!columns.has("coupon_code"))
         sqlite.exec("ALTER TABLE orders ADD COLUMN coupon_code TEXT NOT NULL DEFAULT ''");
       if (!columns.has("discount"))
         sqlite.exec("ALTER TABLE orders ADD COLUMN discount INTEGER NOT NULL DEFAULT 0");
+      if (!columns.has("tracking_url"))
+        sqlite.exec("ALTER TABLE orders ADD COLUMN tracking_url TEXT NOT NULL DEFAULT ''");
     });
   }
   await query(

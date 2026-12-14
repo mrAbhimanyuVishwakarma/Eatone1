@@ -1,7 +1,51 @@
-import React, { useEffect, useState } from "react";
-import { ArrowUpRight, Leaf, RefreshCw } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowUpRight, Leaf, RefreshCw } from "lucide-react";
 
-export function navigateHome(hard = false) {
+const LAST_ROUTE_KEY = "eatone-last-route";
+
+export function recordLastValidRoute(route) {
+  try {
+    sessionStorage.setItem(LAST_ROUTE_KEY, route);
+  } catch {}
+}
+
+export function getPreviousEatonePage() {
+  if (typeof window === "undefined") return "";
+  const current = window.location.pathname + window.location.search;
+  try {
+    const stored = sessionStorage.getItem(LAST_ROUTE_KEY);
+    if (stored && stored !== current) return stored;
+  } catch {}
+  try {
+    if (document.referrer) {
+      const refUrl = new URL(document.referrer);
+      if (
+        refUrl.origin === window.location.origin &&
+        refUrl.pathname + refUrl.search !== current
+      ) {
+        return refUrl.pathname + refUrl.search;
+      }
+    }
+  } catch {}
+  return "";
+}
+
+export function navigateBackOrHome(hard = false) {
+  const prev = getPreviousEatonePage();
+  if (prev) {
+    if (hard) {
+      window.location.replace(prev);
+      return;
+    }
+    if (window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    history.replaceState({}, "", prev);
+    dispatchEvent(new PopStateEvent("popstate"));
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
   if (hard) {
     window.location.replace("/");
     return;
@@ -15,7 +59,7 @@ export function ErrorPage({
   code = "404",
   eyebrow = "OFF THE SNACK TRAIL",
   title = "We couldn’t find that page.",
-  description = "The page you’re looking for may have moved or doesn’t exist. Let’s take you back to EatOne’s kitchen.",
+  description = "The page you’re looking for may have moved or doesn’t exist.",
   redirectSeconds = 4,
   autoRedirect = true,
   hardRedirect = false,
@@ -23,6 +67,7 @@ export function ErrorPage({
   onRetry,
 }) {
   const [secondsLeft, setSecondsLeft] = useState(redirectSeconds);
+  const hasPrevious = useMemo(() => Boolean(getPreviousEatonePage()), []);
 
   useEffect(() => {
     if (!autoRedirect) return;
@@ -31,7 +76,7 @@ export function ErrorPage({
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
-          navigateHome(hardRedirect);
+          navigateBackOrHome(hardRedirect);
           return 0;
         }
         return prev - 1;
@@ -63,7 +108,7 @@ export function ErrorPage({
             aria-label="EatOne home"
             onClick={(e) => {
               e.preventDefault();
-              navigateHome(true);
+              window.location.replace("/");
             }}
           >
             <img
@@ -83,7 +128,9 @@ export function ErrorPage({
         {autoRedirect && (
           <div className="eatone-error-redirect">
             <div className="eatone-error-countdown">
-              Redirecting to the EatOne homepage in{" "}
+              {hasPrevious
+                ? "Redirecting to previous page in "
+                : "Redirecting to the EatOne homepage in "}
               <strong>{secondsLeft}s</strong>…
             </div>
             <div className="eatone-error-progress" aria-hidden="true">
@@ -99,10 +146,19 @@ export function ErrorPage({
           <button
             type="button"
             className="button"
-            onClick={() => navigateHome(hardRedirect)}
+            onClick={() => navigateBackOrHome(hardRedirect)}
           >
-            Go to Homepage
-            <ArrowUpRight size={17} />
+            {hasPrevious ? (
+              <>
+                <ArrowLeft size={17} />
+                Go Back
+              </>
+            ) : (
+              <>
+                Go to Homepage
+                <ArrowUpRight size={17} />
+              </>
+            )}
           </button>
           {onRetry && (
             <button
@@ -141,7 +197,7 @@ export class ErrorBoundary extends React.Component {
           code="Oops"
           eyebrow="KITCHEN HICCUP"
           title="Something unexpected happened."
-          description="Don’t worry — your cart is safe. We’re taking you back to the EatOne homepage."
+          description="Don’t worry — your cart is safe. We’re taking you back."
           autoRedirect={true}
           hardRedirect={true}
           standalone={true}

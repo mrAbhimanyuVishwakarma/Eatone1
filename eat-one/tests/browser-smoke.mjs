@@ -19,17 +19,20 @@ try {
     path: "test-results/home-desktop.png",
     fullPage: true,
   });
+  assert.equal(
+    await page.locator("text=Pack my box").count(),
+    0,
+    "Pack my box should be completely removed",
+  );
+  await page.locator(".hero-food").waitFor();
   await page
-    .getByRole("button", { name: /^Add one / })
-    .first()
+    .locator(".home-filter-chips")
+    .getByRole("tab", { name: "Granola", exact: true })
     .click();
-  await page
-    .getByRole("link", { name: "Continue to checkout", exact: true })
-    .waitFor();
-  assert.match(
-    await page.locator(".quick-total").innerText(),
-    /₹[1-9]/,
-    "Easy order total should update after selecting a pack",
+  assert.equal(
+    await page.locator(".arrivals .product-card").count(),
+    1,
+    "Granola filter should narrow A few good things to 1 product",
   );
   for (const route of [
     "/shop",

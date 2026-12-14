@@ -27,7 +27,7 @@ import {
   Lightbulb,
   LogOut,
 } from "lucide-react";
-import { useStore, Link, Empty, categories, genres } from "./App";
+import { useStore, Link, Empty, getCategories, getGenres } from "./App";
 import { Login, OrderCard } from "./Customer";
 import { api, money } from "./api";
 import { imageUploadMaxMB } from "./upload-limits.js";
@@ -55,6 +55,9 @@ const blank = {
     fibre: "",
   },
   benefits: "",
+  badge: "",
+  pieces: "",
+  highlights: "",
   shelf_life: "",
   storage: "",
   status: "draft",
@@ -691,7 +694,7 @@ function LeafMark() {
   return <span className="admin-leaf">✳</span>;
 }
 function ProductForm({ initial, close, saved }) {
-  const { toast } = useStore();
+  const { toast, config } = useStore();
   const [p, setP] = useState(structuredClone(initial)),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -737,20 +740,31 @@ function ProductForm({ initial, close, saved }) {
           setBusy(true);
           setError("");
           try {
+            const cleanedVariants = (p.variants || [])
+              .filter((v) => v.weight && Number(v.price) > 0)
+              .map((v) => ({
+                weight: v.weight.trim(),
+                price: Math.round(Number(v.price) * 100),
+                mrp: Math.round(Number(v.mrp || v.price) * 100),
+                ...(v.pieces ? { pieces: v.pieces.trim() } : {}),
+              }));
+            const basePrice = cleanedVariants.length
+              ? cleanedVariants[0].price
+              : Math.round(Number(p.price) * 100);
+            const baseMrp = cleanedVariants.length
+              ? cleanedVariants[0].mrp
+              : Math.round(Number(p.mrp || p.price) * 100);
+            const baseWeight = cleanedVariants.length
+              ? cleanedVariants[0].weight
+              : p.weight;
             await api("/admin/products" + (p.id ? "/" + p.id : ""), {
               method: p.id ? "PUT" : "POST",
               body: {
                 ...p,
-                price: Math.round(Number(p.price) * 100),
-                mrp: Math.round(Number(p.mrp || p.price) * 100),
-                variants: (p.variants || [])
-                  .filter((v) => v.weight && Number(v.price) > 0)
-                  .map((v) => ({
-                    weight: v.weight.trim(),
-                    price: Math.round(Number(v.price) * 100),
-                    mrp: Math.round(Number(v.mrp || v.price) * 100),
-                    ...(v.pieces ? { pieces: v.pieces.trim() } : {}),
-                  })),
+                weight: baseWeight,
+                price: basePrice,
+                mrp: baseMrp,
+                variants: cleanedVariants,
               },
             });
             toast(
@@ -774,34 +788,76 @@ function ProductForm({ initial, close, saved }) {
             {field("description", "Description", { area: true, full: true })}
             <label>
               Category
-              <input
-                list="categories"
-                value={p.category}
-                onChange={(e) => setP({ ...p, category: e.target.value })}
-                required
-              />
-              <datalist id="categories">
-                {categories.slice(1).map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </datalist>
+              <select
+                value={
+                  getCategories(config).slice(1).includes(p.category)
+                    ? p.category
+                    : "__custom__"
+                }
+                onChange={(e) =>
+                  setP({
+                    ...p,
+                    category:
+                      e.target.value === "__custom__" ? "" : e.target.value,
+                  })
+                }
+              >
+                {getCategories(config)
+                  .slice(1)
+                  .map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                <option value="__custom__">Custom category…</option>
+              </select>
+              {!getCategories(config).slice(1).includes(p.category) && (
+                <input
+                  placeholder="Enter custom category"
+                  value={p.category}
+                  onChange={(e) => setP({ ...p, category: e.target.value })}
+                  required
+                />
+              )}
             </label>
             <label>
               Genre / occasion
-              <input
-                list="genres"
-                value={p.genre}
-                onChange={(e) => setP({ ...p, genre: e.target.value })}
-                required
-              />
-              <datalist id="genres">
-                {genres.slice(1).map((g) => (
-                  <option key={g}>{g}</option>
-                ))}
-              </datalist>
+              <select
+                value={
+                  getGenres(config).slice(1).includes(p.genre)
+                    ? p.genre
+                    : "__custom__"
+                }
+                onChange={(e) =>
+                  setP({
+                    ...p,
+                    genre:
+                      e.target.value === "__custom__" ? "" : e.target.value,
+                  })
+                }
+              >
+                {getGenres(config)
+                  .slice(1)
+                  .map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                <option value="__custom__">Custom occasion…</option>
+              </select>
+              {!getGenres(config).slice(1).includes(p.genre) && (
+                <input
+                  placeholder="Enter custom occasion"
+                  value={p.genre}
+                  onChange={(e) => setP({ ...p, genre: e.target.value })}
+                  required
+                />
+              )}
             </label>
             {field("slug", "URL slug (optional)", { required: false })}
-            {field("weight", "Pack size (e.g. 250 g)")}
+            {field("badge", "Custom badge label (optional, e.g. BESTSELLER)", {
+              required: false,
+            })}
           </div>
         </section>
         <section className="panel">
@@ -847,9 +903,19 @@ function ProductForm({ initial, close, saved }) {
           </label>
         </section>
         <section className="panel">
-          <h2>03 · Price & pantry count</h2>
+          <h2>03 · Weights, prices &amp; stock</h2>
           <div className="form-grid">
-            {field("price", "Selling price (₹)", { type: "number", min: 1 })}
+            {field("weight", "Pack size / base weight (e.g. 500 g)", {
+              required: !(p.variants || []).some((v) => v.weight && Number(v.price) > 0),
+            })}
+            {field("pieces", "Piece count (optional, e.g. 33–35 pieces)", {
+              required: false,
+            })}
+            {field("price", "Selling price (₹)", {
+              type: "number",
+              min: 1,
+              required: !(p.variants || []).some((v) => v.weight && Number(v.price) > 0),
+            })}
             {field("mrp", "MRP (₹, optional)", {
               type: "number",
               min: 1,
@@ -880,23 +946,52 @@ function ProductForm({ initial, close, saved }) {
             </label>
             <div className="full variant-editor">
               <div className="variant-editor-head">
-                <strong>Pack-size variants (optional)</strong>
-                <button
-                  type="button"
-                  className="outline-button"
-                  onClick={() =>
-                    setP({
-                      ...p,
-                      variants: [
-                        ...(p.variants || []),
-                        { weight: "", price: p.price || "", mrp: p.mrp || "", pieces: "" },
-                      ],
-                    })
-                  }
-                >
-                  Add pack size
-                </button>
+                <strong>Pack-size weights &amp; prices (500 g, 750 g, 1 kg)</strong>
+                <div className="variant-quick-pills">
+                  {["500 g", "750 g", "1 kg"].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className="outline-button"
+                      onClick={() => {
+                        if (
+                          (p.variants || []).some(
+                            (v) => v.weight.trim().toLowerCase() === preset.toLowerCase(),
+                          )
+                        )
+                          return;
+                        setP({
+                          ...p,
+                          variants: [
+                            ...(p.variants || []),
+                            { weight: preset, price: p.price || "", mrp: p.mrp || "", pieces: "" },
+                          ],
+                        });
+                      }}
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() =>
+                      setP({
+                        ...p,
+                        variants: [
+                          ...(p.variants || []),
+                          { weight: "", price: p.price || "", mrp: p.mrp || "", pieces: "" },
+                        ],
+                      })
+                    }
+                  >
+                    + Custom weight
+                  </button>
+                </div>
               </div>
+              <p className="fine-print">
+                Add each weight and its price separately. Base weight &amp; price sync automatically from your first pack size. Online orders allow max 3 packs per product (customers see a WhatsApp link for bulk orders).
+              </p>
               {(p.variants || []).map((v, idx) => (
                 <div className="variant-row" key={idx}>
                   <input
@@ -975,6 +1070,11 @@ function ProductForm({ initial, close, saved }) {
               full: true,
               required: false,
             })}
+            {field("highlights", "Extra product page promise chips (one per line, optional)", {
+              area: true,
+              full: true,
+              required: false,
+            })}
           </div>
           <p className="fine-print">
             Use verified nutrition and ingredient claims. Do not promise weight
@@ -1030,7 +1130,15 @@ function ProductForm({ initial, close, saved }) {
   );
 }
 function SettingsForm() {
-  const { config, reload, toast } = useStore();
+  const { config, user, reload, toast } = useStore();
+  const [cred, setCred] = useState({
+    email: user?.email || "",
+    currentPassword: "",
+    newPassword: "",
+  });
+  const [credBusy, setCredBusy] = useState(false);
+  const [credMsg, setCredMsg] = useState("");
+  const [credError, setCredError] = useState("");
   const [s, setS] = useState({
       ...config.settings,
       instagramReels: Array.isArray(config.settings.instagramReels)
@@ -1292,6 +1400,154 @@ function SettingsForm() {
           </div>
         </section>
         <section className="panel">
+          <h2>Product categories, crunch cards &amp; hero</h2>
+          <p className="fine-print">
+            Customize the categories shown in the header, homepage chips, and shop filters, plus the “Find your kind of crunch.” cards and hero carousel order.
+          </p>
+          <div className="form-grid">
+            <label>
+              Product categories (one per line)
+              <textarea
+                rows={4}
+                value={
+                  Array.isArray(s.productCategories)
+                    ? s.productCategories.join("\n")
+                    : (s.productCategories ?? getCategories(config).slice(1).join("\n"))
+                }
+                onChange={(e) =>
+                  setS({
+                    ...s,
+                    productCategories: e.target.value.split(/\r?\n/),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Snack occasions / genres (one per line)
+              <textarea
+                rows={4}
+                value={
+                  Array.isArray(s.productOccasions)
+                    ? s.productOccasions.join("\n")
+                    : (s.productOccasions ?? getGenres(config).slice(1).join("\n"))
+                }
+                onChange={(e) =>
+                  setS({
+                    ...s,
+                    productOccasions: e.target.value.split(/\r?\n/),
+                  })
+                }
+              />
+            </label>
+            <label>
+              Default featured badge label
+              <input
+                type="text"
+                placeholder="THE GOOD STUFF"
+                value={s.featuredBadgeText ?? "THE GOOD STUFF"}
+                onChange={(e) =>
+                  setS({ ...s, featuredBadgeText: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              Hero carousel order (product slugs, comma or line separated)
+              <input
+                type="text"
+                placeholder="choco-hazelnut-ladoo, multi-nutrition-ladoo"
+                value={
+                  Array.isArray(s.heroOrder)
+                    ? s.heroOrder.join(", ")
+                    : (s.heroOrder ?? "")
+                }
+                onChange={(e) =>
+                  setS({ ...s, heroOrder: e.target.value })
+                }
+              />
+            </label>
+          </div>
+          <div className="variant-editor" style={{ marginTop: 18 }}>
+            <div className="variant-editor-head">
+              <strong>“Find your kind of crunch.” cards ({(s.crunchCards || []).length}/6)</strong>
+              <button
+                type="button"
+                className="outline-button"
+                disabled={(s.crunchCards || []).length >= 6}
+                onClick={() =>
+                  setS((cur) => ({
+                    ...cur,
+                    crunchCards: [
+                      ...(cur.crunchCards || []),
+                      { name: "", sub: "", image: "", cls: "peach" },
+                    ],
+                  }))
+                }
+              >
+                Add Crunch Card
+              </button>
+            </div>
+            <p className="fine-print">
+              Hidden on the homepage when empty. Add cards here anytime to show the “Find your kind of crunch.” section.
+            </p>
+            {(s.crunchCards || []).map((card, idx) => (
+              <div className="variant-row" key={idx}>
+                <input
+                  placeholder="Category name (e.g. Granola)"
+                  value={card.name || ""}
+                  onChange={(e) => {
+                    const next = [...s.crunchCards];
+                    next[idx] = { ...card, name: e.target.value };
+                    setS({ ...s, crunchCards: next });
+                  }}
+                  required
+                />
+                <input
+                  placeholder="Subtitle"
+                  value={card.sub || ""}
+                  onChange={(e) => {
+                    const next = [...s.crunchCards];
+                    next[idx] = { ...card, sub: e.target.value };
+                    setS({ ...s, crunchCards: next });
+                  }}
+                />
+                <input
+                  placeholder="Image URL (/images/products/...)"
+                  value={card.image || ""}
+                  onChange={(e) => {
+                    const next = [...s.crunchCards];
+                    next[idx] = { ...card, image: e.target.value };
+                    setS({ ...s, crunchCards: next });
+                  }}
+                />
+                <select
+                  value={card.cls || "peach"}
+                  onChange={(e) => {
+                    const next = [...s.crunchCards];
+                    next[idx] = { ...card, cls: e.target.value };
+                    setS({ ...s, crunchCards: next });
+                  }}
+                >
+                  <option value="peach">Peach</option>
+                  <option value="green">Sage green</option>
+                  <option value="yellow">Warm yellow</option>
+                </select>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() =>
+                    setS({
+                      ...s,
+                      crunchCards: s.crunchCards.filter((_, i) => i !== idx),
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="panel">
           <h2>Payment configuration</h2>
           <p>
             Current mode: <strong>{config.paymentMode}</strong>. Payment
@@ -1310,6 +1566,81 @@ function SettingsForm() {
         <button className="button" disabled={busy}>
           Save store settings <Check size={17} />
         </button>
+      </form>
+      <form
+        className="product-form"
+        style={{ marginTop: 28 }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setCredBusy(true);
+          setCredError("");
+          setCredMsg("");
+          try {
+            await api("/admin/credentials", { method: "POST", body: cred });
+            setCred((c) => ({ ...c, currentPassword: "", newPassword: "" }));
+            await reload();
+            setCredMsg("Admin credentials updated.");
+            toast("Admin credentials updated.");
+          } catch (err) {
+            setCredError(err.message);
+          } finally {
+            setCredBusy(false);
+          }
+        }}
+      >
+        <section className="panel">
+          <h2>Admin account &amp; security</h2>
+          <p className="fine-print">
+            Change your signed-in admin email or password anytime. Leave new password blank to keep your current password.
+          </p>
+          <div className="form-grid">
+            <label>
+              Admin email
+              <input
+                type="email"
+                required
+                value={cred.email}
+                onChange={(e) => setCred({ ...cred, email: e.target.value })}
+              />
+            </label>
+            <label>
+              Current password
+              <input
+                type="password"
+                required
+                value={cred.currentPassword}
+                onChange={(e) =>
+                  setCred({ ...cred, currentPassword: e.target.value })
+                }
+              />
+            </label>
+            <label className="full">
+              New password (optional, min 12 characters)
+              <input
+                type="password"
+                minLength={12}
+                placeholder="Leave blank to keep current password"
+                value={cred.newPassword}
+                onChange={(e) =>
+                  setCred({ ...cred, newPassword: e.target.value })
+                }
+              />
+            </label>
+          </div>
+          {credError && (
+            <p className="form-error" role="alert">
+              {credError}
+            </p>
+          )}
+          {credMsg && (
+            <p className="fine-print" style={{ color: "#2b6a38", fontWeight: 600 }}>
+              {credMsg}
+            </p>
+          )}
+          <button className="button" disabled={credBusy}>
+            Update admin credentials <Check size={17} />
+          </button>
+        </section>
       </form>
     </>
   );

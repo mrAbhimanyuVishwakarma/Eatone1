@@ -8,17 +8,13 @@ import {
   Instagram,
   Check,
   MapPin,
-  Minus,
-  Plus,
   Play,
-  ShoppingBag,
 } from "lucide-react";
-import { Link, ProductCard, useStore, resolveVariant, cartItemKey } from "./App";
-import { api, money } from "./api";
-import { productWeightGrams } from "./shipping";
+import { Link, ProductCard, useStore, getCategories } from "./App";
+import { api } from "./api";
 export function Home() {
-  const { products, cart, setCart, toast, config } = useStore();
-  const [quickWeights, setQuickWeights] = useState({});
+  const { products, config } = useStore();
+  const [activeCategory, setActiveCategory] = useState("All snacks");
   const storeSettings = config?.settings || {};
   const instagramReels =
     Array.isArray(storeSettings.instagramReels) && storeSettings.instagramReels.length
@@ -32,72 +28,14 @@ export function Home() {
   const customerReviews = Array.isArray(storeSettings.customerReviews)
     ? storeSettings.customerReviews.filter((r) => r?.quote && r?.author)
     : [];
-  const quickProducts = products
-    .filter((product) => product.category === "Nutrition laddoos" && product.stock > 0)
-    .slice(0, 3);
-  const quickRows = quickProducts.map((product) => {
-    const variant = resolveVariant(product, quickWeights[product.id]);
-    const key = cartItemKey({ id: product.id, weight: variant.weight });
-    const defaultKey = cartItemKey({ id: product.id, weight: resolveVariant(product).weight });
-    const quantity =
-      cart.find(
-        (item) =>
-          cartItemKey(item) === key ||
-          (!item.weight && item.id === product.id && key === defaultKey),
-      )?.quantity || 0;
-    return { product, variant, key, quantity };
-  });
-  const quickCartRows = quickProducts.flatMap((product) =>
-    cart
-      .filter((item) => item.id === product.id && item.quantity > 0)
-      .map((item) => {
-        const variant = resolveVariant(product, item.weight);
-        return {
-          key: cartItemKey({ id: product.id, weight: variant.weight }),
-          product,
-          variant,
-          quantity: item.quantity,
-        };
-      }),
-  );
-  const quickTotal = quickCartRows.reduce(
-    (sum, row) => sum + row.variant.price * row.quantity,
-    0,
-  );
-  const quickWeight = quickCartRows.reduce(
-    (sum, row) => sum + (productWeightGrams(row.variant.weight) || 0) * row.quantity,
-    0,
-  );
-  function changeQuickProduct(product, variant, change) {
-    const targetKey = cartItemKey({ id: product.id, weight: variant.weight });
-    const defaultKey = cartItemKey({ id: product.id, weight: resolveVariant(product).weight });
-    setCart((current) => {
-      const existing = current.find(
-        (item) =>
-          cartItemKey(item) === targetKey ||
-          (!item.weight && item.id === product.id && targetKey === defaultKey),
-      );
-      const otherQty = current
-        .filter((item) => item.id === product.id && item !== existing)
-        .reduce((sum, item) => sum + item.quantity, 0);
-      const nextQuantity = Math.max(
-        0,
-        Math.min(product.stock - otherQty, (existing?.quantity || 0) + change),
-      );
-      if (nextQuantity === (existing?.quantity || 0)) {
-        if (change > 0) toast("That’s all the stock available right now.");
-        return current;
-      }
-      if (!nextQuantity) return current.filter((item) => item !== existing);
-      if (existing)
-        return current.map((item) =>
-          item === existing
-            ? { ...item, weight: variant.weight, quantity: nextQuantity }
-            : item,
-        );
-      return [...current, { id: product.id, weight: variant.weight, quantity: nextQuantity }];
-    });
-  }
+  const homeCategories = getCategories(config);
+  const crunchCards = Array.isArray(storeSettings.crunchCards)
+    ? storeSettings.crunchCards.filter((c) => c?.name)
+    : [];
+  const filteredProducts =
+    activeCategory === "All snacks"
+      ? products
+      : products.filter((p) => p.category === activeCategory);
   return (
     <>
       <section className="hero">
@@ -111,83 +49,23 @@ export function Home() {
               A daily dose of <em>goodness.</em>
             </span>
           </h1>
-          <div className="quick-order" aria-label="Easy order">
-          <div className="quick-order-head">
-            <div>
-              <strong>Pack my box</strong>
-              <span>Mix & match favourites</span>
-            </div>
-            <span><Leaf size={13} /> Fresh batch</span>
-          </div>
-          {quickRows.length ? (
-            <>
-              <div className="quick-order-products">
-                {quickRows.map(({ product, variant, quantity }) => (
-                  <article className={quantity ? "selected" : ""} key={product.id}>
-                    <img src={product.image} alt="" />
-                    <div className="quick-product-copy">
-                      <strong>{product.name}</strong>
-                      <span>{variant.weight} · {money(variant.price)}</span>
-                      {product.variants?.length > 1 && (
-                        <div className="quick-pack-pills" role="group" aria-label={`Pack size for ${product.name}`}>
-                          {product.variants.map((v) => (
-                            <button
-                              key={v.weight}
-                              type="button"
-                              className={variant.weight === v.weight ? "selected" : ""}
-                              onClick={() =>
-                                setQuickWeights((prev) => ({ ...prev, [product.id]: v.weight }))
-                              }
-                            >
-                              {v.weight}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="quick-stepper" aria-label={`${product.name} ${variant.weight} quantity`}>
-                      <button type="button" onClick={() => changeQuickProduct(product, variant, -1)} disabled={!quantity} aria-label={`Remove one ${product.name} ${variant.weight}`}><Minus size={15} /></button>
-                      <output aria-live="polite">{quantity}</output>
-                      <button type="button" onClick={() => changeQuickProduct(product, variant, 1)} disabled={quantity >= product.stock} aria-label={`Add one ${product.name} ${variant.weight}`}><Plus size={15} /></button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-              <div className="quick-order-summary">
-                <div><span>Your box</span><small>Live preview</small></div>
-                {quickCartRows.map((row) => (
-                  <div key={row.key}>
-                    <span>{row.product.name} ({row.variant.weight}) × {row.quantity}</span>
-                    <span>{money(row.variant.price * row.quantity)}</span>
-                  </div>
-                ))}
-                {!quickTotal && <p>Add at least one pack to begin.</p>}
-                <div><span>Total weight</span><span>{quickWeight ? (quickWeight >= 1000 ? `${quickWeight / 1000} kg` : `${quickWeight} g`) : "0 g"}</span></div>
-                <div className="quick-total"><strong>Grand total</strong><strong>{money(quickTotal)}</strong></div>
-              </div>
-              {quickTotal ? (
-                <Link className="button quick-order-cta" to="/checkout">
-                  <ShoppingBag size={16} /> Continue to checkout
-                </Link>
-              ) : (
-                <button className="button quick-order-cta" type="button" disabled>
-                  <ShoppingBag size={16} /> Select a pack to continue
-                </button>
-              )}
-              <small className="quick-order-note">Secure checkout · Shipping calculated from your delivery address</small>
-            </>
-          ) : (
-            <div className="quick-order-empty">
-              <p>Fresh laddoo packs are being added to the pantry.</p>
-              <Link className="text-link" to="/shop">Browse all snacks <ArrowUpRight size={15} /></Link>
-            </div>
-          )}
-          </div>
           <p>
             Thoughtfully made with nuts, seeds, dates and familiar ingredients.
-            <br className="desktop" /> Build a box from the live EatOne pantry and
-            order in a few easy steps.
+            <br className="desktop" /> Handcrafted in small batches for your
+            daily nutrition.
           </p>
+          <a
+            className="button hero-cta"
+            href="#a-few-good-things"
+            onClick={(e) => {
+              e.preventDefault();
+              document
+                .getElementById("a-few-good-things")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          >
+            Explore snacks <ArrowUpRight size={17} />
+          </a>
           <div className="hero-trust-row" aria-label="EatOne product qualities">
             <span><Leaf size={14} /> Ingredient details</span>
             <span><Package size={14} /> Live availability</span>
@@ -266,66 +144,49 @@ export function Home() {
           A little more about us <ArrowUpRight size={17} />
         </Link>
       </section>
-      <section className="section collections">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">THERE’S A SNACK FOR THAT</span>
-            <h2>
-              Find your kind of <em>crunch.</em>
-            </h2>
-          </div>
-          <Link to="/shop" className="text-link">
-            Explore all snacks <ArrowUpRight size={18} />
-          </Link>
-        </div>
-        <div className="category-grid">
-          {[
-            {
-              name: "Nutrition laddoos",
-              sub: "Little rounds of happiness",
-              image: "/images/products/multi-nutrition-ladoo.png",
-              cls: "peach",
-            },
-            {
-              name: "Granola",
-              sub: "Make mornings your favourite",
-              image: "/images/products/granola.png",
-              cls: "green",
-            },
-            {
-              name: "Snack boxes",
-              sub: "A little joy, all wrapped up",
-              image: "/images/products/wedding-glow-ladoo.png",
-              cls: "yellow",
-            },
-          ].map((c, i) => (
-            <Link
-              to={"/shop?category=" + encodeURIComponent(c.name)}
-              className={"category-card " + c.cls}
-              key={c.name}
-            >
-              <span className="category-num">0{i + 1} / THE SNACK EDIT</span>
-              <div className="category-image">
-                <img
-                  loading="lazy"
-                  src={c.image}
-                  alt={c.name + " from EatOne’s kitchen"}
-                />
-              </div>
-              <div className="category-label">
-                <div>
-                  <h3>{c.name}</h3>
-                  <p>{c.sub}</p>
-                </div>
-                <span className="round-arrow">
-                  <ArrowUpRight size={22} />
-                </span>
-              </div>
+      {crunchCards.length > 0 && (
+        <section className="section collections">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">THERE’S A SNACK FOR THAT</span>
+              <h2>
+                Find your kind of <em>crunch.</em>
+              </h2>
+            </div>
+            <Link to="/shop" className="text-link">
+              Explore all snacks <ArrowUpRight size={18} />
             </Link>
-          ))}
-        </div>
-      </section>
-      <section className="section arrivals">
+          </div>
+          <div className="category-grid">
+            {crunchCards.map((c, i) => (
+              <Link
+                to={"/shop?category=" + encodeURIComponent(c.name)}
+                className={"category-card " + c.cls}
+                key={c.name}
+              >
+                <span className="category-num">0{i + 1} / THE SNACK EDIT</span>
+                <div className="category-image">
+                  <img
+                    loading="lazy"
+                    src={c.image}
+                    alt={c.name + " from EatOne’s kitchen"}
+                  />
+                </div>
+                <div className="category-label">
+                  <div>
+                    <h3>{c.name}</h3>
+                    <p>{c.sub}</p>
+                  </div>
+                  <span className="round-arrow">
+                    <ArrowUpRight size={22} />
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="section arrivals" id="a-few-good-things">
         <div className="section-heading">
           <div>
             <span className="eyebrow">YOUR NEXT SNACK OBSESSION</span>
@@ -337,12 +198,46 @@ export function Home() {
             Shop all <ArrowUpRight size={18} />
           </Link>
         </div>
+        <div className="filter-chips home-filter-chips" role="tablist" aria-label="Filter snacks by category">
+          {homeCategories.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="tab"
+              aria-selected={activeCategory === c}
+              className={activeCategory === c ? "selected" : ""}
+              onClick={() => setActiveCategory(c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
         {products.length ? (
-          <div className="product-grid">
-            {products.map((p) => (
-              <ProductCard p={p} key={p.id} />
-            ))}
-          </div>
+          filteredProducts.length ? (
+            <div className="product-grid">
+              {filteredProducts.map((p) => (
+                <ProductCard p={p} key={p.id} />
+              ))}
+            </div>
+          ) : (
+            <div className="coming-soon">
+              <div className="coming-illustration">
+                <Package size={54} strokeWidth={1} />
+              </div>
+              <div>
+                <span className="eyebrow">EMPTY SHELF IN THIS CATEGORY</span>
+                <h3>Nothing in {activeCategory} right now.</h3>
+                <p>Explore our other freshly made snacks in the EatOne pantry.</p>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => setActiveCategory("All snacks")}
+                >
+                  Show all snacks <ArrowUpRight size={16} />
+                </button>
+              </div>
+            </div>
+          )
         ) : (
           <div className="coming-soon">
             <div className="coming-illustration">
@@ -393,12 +288,12 @@ export function Home() {
             not shown
           </p>
           <a
-            className="text-link"
+            className="button stories-cta"
             href="https://www.instagram.com/eat.one1/"
             target="_blank"
             rel="noreferrer"
           >
-            See more customer stories <Instagram size={17} />
+            See more customer stories <Instagram size={20} />
           </a>
           <p className="review-note">
             This is an individual customer experience. Product ingredients,
@@ -533,6 +428,55 @@ export function Home() {
       </section>
       <Newsletter />
     </>
+  );
+}
+export function About() {
+  return (
+    <section className="section about-seo-page" aria-labelledby="eatone-store-guide">
+      <div className="about-seo-hero">
+        <span className="eyebrow">ABOUT EATONE.STORE</span>
+        <h1 id="eatone-store-guide">
+          eatone.store — Everyday Nutrition, <em>Naturally Sweetened.</em>
+        </h1>
+        <p className="about-seo-lead">
+          Handmade sugar-free laddoos, nutrient-rich seed &amp; nut blends, and crunchy breakfast granola — crafted in small batches in Bangalore with <strong>no added sugar, no jaggery, and no preservatives</strong>.
+        </p>
+      </div>
+      <div className="about-seo-grid">
+        <article className="panel">
+          <h2>Handcrafted Sugar-Free Laddoos Made in Small Batches</h2>
+          <p>
+            Welcome to <strong>eatone.store</strong>, the official online store of EatOne. Every snack in our kitchen is hand-rolled using roasted seeds, crunchy nuts, naturally sweet dates, and pure ghee — giving families a clean, dependable alternative to refined-sugar sweets.
+          </p>
+          <ul>
+            <li><strong>Multi-Nutrition Ladoos:</strong> Flax, pumpkin, watermelon, and sunflower seeds with almonds, cashews, dates, and pure ghee.</li>
+            <li><strong>Multi-Nutrition Ladoos with Additional Dry Fruits:</strong> Enriched with walnuts, pistachios, sesame seeds, and crispy makhana (fox nuts).</li>
+            <li><strong>Chocolate Hazelnut Sugar-Free Ladoos:</strong> Roasted hazelnuts and unsweetened cocoa powder paired with dates and eight wholesome seeds and nuts.</li>
+            <li><strong>Gond &amp; Poppy Seed Ladoos:</strong> Traditional edible gum (gond), khus khus, raisins, fox nuts, and dry fruits crafted for everyday strength.</li>
+            <li><strong>Wedding Glow Ladoos:</strong> Black sesame, aliv seeds, fenugreek, cardamom, and dry ginger in a celebratory, daily-friendly blend.</li>
+          </ul>
+        </article>
+        <article className="panel">
+          <h2>Targeted Seed Blends, Biotin Powder &amp; Breakfast Granola</h2>
+          <p>
+            Beyond laddoos, <strong>eatone.store</strong> crafts specialized pantry staples made with transparent, familiar kitchen ingredients:
+          </p>
+          <ul>
+            <li><strong>Hair Care Aliv Seed Ladoos:</strong> Garden cress (aliv) seeds, fenugreek, white sesame, almonds, walnuts, gond, cardamom, and dry ginger.</li>
+            <li><strong>Thyroid Wellness Ladoos:</strong> Selenium-rich Brazil nuts balanced with pumpkin, sunflower, flax, watermelon, and aliv seeds.</li>
+            <li><strong>Biotin Powder:</strong> Twelve roasted nuts, seeds, dry dates, and makhana finely blended for an easy daily scoop in milk, smoothies, or bowls.</li>
+            <li><strong>Weight-Management Granola:</strong> Crisp rolled oats, almonds, walnuts, four seeds, black raisins, cinnamon, and a touch of honey.</li>
+          </ul>
+          <h2>Easy Online Ordering Across India</h2>
+          <p>
+            Shopping on <strong>eatone.store</strong> is transparent from kitchen to doorstep. Every product page lists full ingredients, allergen notes, nutrition values, shelf life, and 500 g, 750 g, and 1 kg packs. Shipping is calculated by packed weight and PIN code, UPI payments are verified directly, and orders can be followed live on our tracker.
+          </p>
+          <Link className="button" to="/shop">
+            Explore all snacks <ArrowUpRight size={17} />
+          </Link>
+        </article>
+      </div>
+    </section>
   );
 }
 export function Newsletter() {

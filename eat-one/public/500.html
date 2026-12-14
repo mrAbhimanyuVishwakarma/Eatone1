@@ -4,9 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#304b32" />
-    <meta http-equiv="refresh" content="4;url=/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>EatOne — Taking You Home</title>
+    <title>EatOne — Taking You Back</title>
     <style>
       @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/font-1.ttf) format('truetype'); }
       @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(/fonts/font-3.ttf) format('truetype'); }
@@ -91,6 +90,8 @@
         text-decoration: none;
         font-size: 13px;
         font-weight: 500;
+        cursor: pointer;
+        border: 0;
       }
       .btn:hover { background: #49613a; }
     </style>
@@ -103,23 +104,44 @@
       <div class="badge">500</div>
       <span class="eyebrow">KITCHEN HICCUP</span>
       <h1>Something went wrong on our side.</h1>
-      <p>We’re freshening things up and taking you right back to the EatOne homepage.</p>
-      <div class="countdown">Redirecting to EatOne homepage in <strong id="sec">4</strong>s…</div>
+      <p>We’re freshening things up and taking you back.</p>
+      <div class="countdown" id="msg">Redirecting to EatOne homepage in <strong id="sec">4</strong>s…</div>
       <div class="bar-wrap"><div class="bar" id="bar"></div></div>
-      <a class="btn" href="/">Go to Homepage</a>
+      <button type="button" class="btn" id="btn">Go to Homepage</button>
     </main>
     <script>
       (function () {
-        var total = 4, left = 4;
+        var canGoBack = false;
+        try {
+          canGoBack = Boolean(
+            document.referrer &&
+            new URL(document.referrer).origin === window.location.origin &&
+            document.referrer !== window.location.href &&
+            window.history.length > 1
+          );
+        } catch (e) {}
         var secEl = document.getElementById('sec');
+        var msgEl = document.getElementById('msg');
+        var btnEl = document.getElementById('btn');
         var barEl = document.getElementById('bar');
+        function go() {
+          if (canGoBack) { window.history.back(); }
+          else { window.location.replace('/'); }
+        }
+        if (canGoBack) {
+          if (msgEl) msgEl.innerHTML = 'Redirecting to previous page in <strong id="sec">4</strong>s…';
+          secEl = document.getElementById('sec');
+          if (btnEl) btnEl.textContent = 'Go Back';
+        }
+        if (btnEl) btnEl.addEventListener('click', go);
+        var total = 4, left = 4;
         var timer = setInterval(function () {
           left -= 1;
           if (secEl) secEl.textContent = String(Math.max(0, left));
           if (barEl) barEl.style.width = (((total - left) / total) * 100) + '%';
           if (left <= 0) {
             clearInterval(timer);
-            window.location.replace('/');
+            go();
           }
         }, 1000);
       })();

@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ShieldCheck,
   Check,
+  QrCode,
   LockKeyhole,
   UserRound,
 } from "lucide-react";
@@ -880,7 +881,11 @@ function UpiPaymentProof({ order, reload, onSubmitted }) {
       } catch (e) { toast(e.message); } finally { setBusy(false); }
     }}>
       <h2>Pay securely with UPI</h2>
-      <p>Pay exactly <strong>{money(order.total)}</strong> to <strong>{settings.upiPayeeName || "EatOne"}</strong>.</p>
+      <div className="upi-amount-box">
+        <small>AMOUNT TO PAY</small>
+        <strong>{money(order.total)}</strong>
+        <span>To: <b>{settings.upiPayeeName || "EatOne"}</b></span>
+      </div>
       {settings.upiQrImage && <img className="upi-qr" src={settings.upiQrImage} alt="EatOne UPI payment QR code" />}
       {settings.upiId && (
         <div className="upi-id-row">
@@ -899,25 +904,32 @@ function UpiPaymentProof({ order, reload, onSubmitted }) {
       )}
       {!settings.upiQrImage && !settings.upiId && <p className="form-error">UPI details have not been added by the store yet. Please contact EatOne before paying.</p>}
       <div className="upi-guide" aria-label="How to pay with UPI">
-        <strong>How to pay (step by step)</strong>
-        <ol>
-          {settings.upiQrImage && (
+        <div className="upi-step-block">
+          <strong>Step 1 — Pay {money(order.total)} (pick any 1 way)</strong>
+          <ol>
+            {settings.upiQrImage && (
+              <li>
+                <b>Scan QR code (easiest):</b> Open Google Pay, PhonePe, Paytm or BHIM. Tap <b>Scan QR</b> and point at the big box above. Pay <b>{money(order.total)}</b>.
+              </li>
+            )}
+            {settings.upiId && (
+              <li>
+                <b>Use UPI ID:</b> Open your app, tap <b>Pay to UPI ID</b>, type <b>{settings.upiId}</b> (check name <b>{settings.upiPayeeName || "EatOne"}</b>), and pay <b>{money(order.total)}</b>.
+              </li>
+            )}
             <li>
-              <b>Using QR code (easiest):</b> Open Google Pay, PhonePe, Paytm or BHIM, tap <b>Scan QR</b>, and scan the code above (or take a screenshot and choose <b>Upload from gallery</b>). Enter <b>{money(order.total)}</b> and your UPI PIN.
+              <b>Ask for help:</b> Ask someone at home to scan the QR code from their phone, or message us on WhatsApp{settings.whatsapp ? ` (+${settings.whatsapp})` : ""}.
             </li>
-          )}
-          {settings.upiId && (
-            <li>
-              <b>Using UPI ID:</b> In your UPI app, choose <b>Pay to UPI ID</b>, enter <b>{settings.upiId}</b>, check the name <b>{settings.upiPayeeName || "EatOne"}</b>, pay <b>{money(order.total)}</b>, and enter your UPI PIN.
-            </li>
-          )}
-          <li>
-            <b>Using mobile / another phone:</b> Ask a family member to scan the QR code above from their phone, or message EatOne on WhatsApp{settings.whatsapp ? ` (+${settings.whatsapp})` : ""} if you need a hand.
-          </li>
-          <li>
-            <b>After paying:</b> Take a screenshot of the confirmation screen, enter the <b>UPI Transaction / Reference ID</b> (UTR) below, attach the screenshot, and tap <b>Submit payment proof</b>.
-          </li>
-        </ol>
+          </ol>
+        </div>
+        <div className="upi-step-block">
+          <strong>Step 2 — Confirm your payment (below)</strong>
+          <ol>
+            <li>Take a <b>screenshot</b> of the “Payment Successful” screen.</li>
+            <li>Type the <b>UPI / UTR number</b> in the first box below.</li>
+            <li>Upload that <b>screenshot</b> below and tap <b>Submit payment proof</b>.</li>
+          </ol>
+        </div>
       </div>
       <label>UPI transaction / reference ID<input value={reference} onChange={(e) => setReference(e.target.value)} minLength={6} maxLength={100} required /></label>
       <label>
@@ -961,11 +973,14 @@ export function Checkout() {
         })
         .catch((e) => setError(e.message));
   }, [user]);
-  if (complete)
+  if (complete) {
+    const awaitingUpi =
+      complete.payment_mode === "upi_manual" &&
+      complete.payment_status !== "awaiting_verification";
     return (
       <section className="section checkout-complete">
-        <span className="success-circle">
-          <Check size={40} />
+        <span className={awaitingUpi ? "success-circle awaiting" : "success-circle"}>
+          {awaitingUpi ? <QrCode size={38} /> : <Check size={40} />}
         </span>
         <span className="eyebrow">{complete.payment_mode === "upi_manual" ? "COMPLETE YOUR UPI PAYMENT" : "A LITTLE HAPPY IS ON ITS WAY"}</span>
         <h1>
@@ -990,6 +1005,7 @@ export function Checkout() {
         </Link>
       </section>
     );
+  }
   if (!cart.length)
     return (
       <Empty

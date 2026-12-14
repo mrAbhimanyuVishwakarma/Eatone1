@@ -354,7 +354,7 @@ td {
     animation: none;
   }
 }
-.payment-proof{max-width:560px;width:100%;margin:24px auto;text-align:left}.payment-proof label{display:block;margin-top:14px}.upi-qr{display:block;width:min(260px,100%);aspect-ratio:1;object-fit:contain;margin:18px auto;background:white;border:1px solid var(--line);padding:10px}
+.payment-proof{max-width:560px;width:100%;margin:24px auto;text-align:left}.payment-proof label{display:block;margin-top:14px}.upi-amount-box{display:flex;flex-direction:column;align-items:center;gap:4px;margin:16px 0 20px;padding:18px 20px;border-radius:12px;background:#eef4e5;border:1px solid #c5cfa9;text-align:center}.upi-amount-box small{font-size:10px;font-weight:700;letter-spacing:1.6px;color:#536047}.upi-amount-box strong{font-family:'DM Serif Display',Georgia,serif;font-weight:400;font-size:clamp(34px,5vw,44px);line-height:1.1;color:#2b6a38}.upi-amount-box span{font-size:13px;color:#304532}.upi-qr{display:block;width:min(360px,100%);aspect-ratio:1;object-fit:contain;margin:18px auto;background:white;border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 12px 32px #304b3214}
 .coupon-box{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
 .coupon-entry{display:flex;gap:8px;margin-top:8px}
 .coupon-entry input{min-width:0;text-transform:uppercase}
@@ -644,6 +644,21 @@ header.scrolled .logo > img {
   display: block;
   margin-bottom: 8px;
   font-size: 14px;
+}
+.upi-step-block + .upi-step-block {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #dce0ce;
+}
+.upi-step-block > strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: #304b32;
+}
+.success-circle.awaiting {
+  background: #f5e6bb;
+  color: #6e5218;
 }
 .upi-guide ol {
   margin: 0;

@@ -550,11 +550,15 @@ function buildCourierUrl(courierName, trackingText) {
   return partner.build(extractTrackingId(trackingText));
 }
 export function TrackOrder() {
-  const { config, toast } = useStore();
+  const { config, toast, user } = useStore();
   const [order, setOrder] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [guestOrders, setGuestOrders] = useState([]);
   const [guestError, setGuestError] = useState("");
   async function loadGuestOrders() {
+    if (user) {
+      setGuestOrders([]);
+      return;
+    }
     try {
       setGuestOrders((await api("/guest/orders")).orders);
       setGuestError("");
@@ -562,7 +566,7 @@ export function TrackOrder() {
       setGuestError(e.message);
     }
   }
-  useEffect(() => { loadGuestOrders(); }, []);
+  useEffect(() => { loadGuestOrders(); }, [user]);
   const steps = ["confirmed", "packing", "shipped", "delivered"];
   return <section className="section policy track-order-page">
     <span className="eyebrow">FROM OUR KITCHEN TO YOU</span>
@@ -725,13 +729,21 @@ export function OrderCard({ order: o, reload, admin = false }) {
       </div>
       <details>
         <summary>Delivery & payment details</summary>
-        <p>
-          {o.address.name} · {o.address.phone}
-          <br />
-          {o.address.line1} {o.address.line2}
-          <br />
-          {o.address.city}, {o.address.state} {o.address.pincode}
-        </p>
+        {!admin && o.email?.endsWith("@guest.eatone.invalid") ? (
+          <p>
+            {o.address.name} · ******{String(o.address.phone || "").slice(-4)}
+            <br />
+            {o.address.city}, {o.address.state} {o.address.pincode}
+          </p>
+        ) : (
+          <p>
+            {o.address.name} · {o.address.phone}
+            <br />
+            {o.address.line1} {o.address.line2}
+            <br />
+            {o.address.city}, {o.address.state} {o.address.pincode}
+          </p>
+        )}
         <p>
           Shipping: {money(o.shipping)} · Payment: {o.payment_status}
         </p>
@@ -966,12 +978,15 @@ export function Checkout() {
     key.current = crypto.randomUUID();
   }, [cartFingerprint]);
   useEffect(() => {
-    if (user)
-      api("/address")
-        .then((d) => {
-          if (d.address) setAddress(d.address);
-        })
-        .catch((e) => setError(e.message));
+    if (!user) {
+      setAddress(blankAddress);
+      return;
+    }
+    api("/address")
+      .then((d) => {
+        if (d.address) setAddress(d.address);
+      })
+      .catch((e) => setError(e.message));
   }, [user]);
   if (complete) {
     const awaitingUpi =

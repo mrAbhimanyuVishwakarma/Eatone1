@@ -308,6 +308,7 @@ app.post("/api/auth/register", loginLimit, async (req, res) => {
     throw e;
   }
   await createSession(res, id);
+  res.clearCookie("eatone_guest", { httpOnly: true, sameSite: "lax", secure: production, path: "/api" });
   res.status(201).json({ user: { id, email, name, role: "customer" } });
 });
 app.post("/api/auth/login", loginLimit, async (req, res) => {
@@ -318,6 +319,7 @@ app.post("/api/auth/login", loginLimit, async (req, res) => {
   const valid = await checkPassword(password, u?.password || dummy);
   if (!u || u.role === "guest" || !valid) throw fail("Email or password is incorrect.", 401);
   await createSession(res, u.id);
+  res.clearCookie("eatone_guest", { httpOnly: true, sameSite: "lax", secure: production, path: "/api" });
   res.json({ user: { id: u.id, email: u.email, name: u.name, role: u.role } });
 });
 app.post("/api/auth/logout", async (req, res) => {
@@ -328,6 +330,12 @@ app.post("/api/auth/logout", async (req, res) => {
     sameSite: "lax",
     secure: production,
     path: "/",
+  });
+  res.clearCookie("eatone_guest", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: production,
+    path: "/api",
   });
   res.json({ ok: true });
 });
@@ -567,6 +575,7 @@ app.get("/api/orders", requireUser, async (req, res) => {
   res.json({ orders: await orderHistory(req.user.id) });
 });
 app.get("/api/guest/orders", async (req, res) => {
+  if (req.user) return res.json({ orders: [] });
   const guest = await authenticateGuest(req);
   res.json({ orders: guest ? await orderHistory(guest.id) : [] });
 });

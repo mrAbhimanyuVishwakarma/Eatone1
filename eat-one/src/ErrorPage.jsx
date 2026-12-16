@@ -37,10 +37,6 @@ export function navigateBackOrHome(hard = false) {
       window.location.replace(prev);
       return;
     }
-    if (window.history.length > 1) {
-      window.history.back();
-      return;
-    }
     history.replaceState({}, "", prev);
     dispatchEvent(new PopStateEvent("popstate"));
     window.scrollTo({ top: 0, behavior: "instant" });

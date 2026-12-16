@@ -30,7 +30,7 @@ import {
 import { useStore, Link, Empty, getCategories, getGenres } from "./App";
 import { Login, OrderCard } from "./Customer";
 import { api, money } from "./api";
-import { imageUploadMaxMB } from "./upload-limits.js";
+import { imageUploadMaxBytes, imageUploadMaxMB, imageUploadSizeError } from "./upload-limits.js";
 const blank = {
   name: "",
   slug: "",
@@ -73,7 +73,9 @@ export function Admin() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [editing, setEditing] = useState(null),
-    [search, setSearch] = useState("");
+    [search, setSearch] = useState(""),
+    [orderFilter, setOrderFilter] = useState("all"),
+    [orderSearch, setOrderSearch] = useState("");
   async function load() {
     setLoading(true);
     setError("");
@@ -447,25 +449,100 @@ export function Admin() {
           </>
         ) : tab === "orders" ? (
           <>
-            <span className="eyebrow">LITTLE DELIVERIES OF JOY</span>
-            <h1>Orders.</h1>
-            <p>
-              {orders.length} orders ·{" "}
-              {orders.filter((o) => o.payment_status === "awaiting_verification").length}{" "}
-              awaiting payment verification
-            </p>
-            {orders.length ? (
-              orders.map((o) => (
-                <OrderCard key={o.id} order={o} reload={load} admin />
-              ))
-            ) : (
-              <Empty
-                icon={ShoppingBag}
-                title="The first little order is on its way"
-                description="Customer orders will appear here, ready to pack and send."
-                action={null}
-              />
-            )}
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">LITTLE DELIVERIES OF JOY</span>
+                <h1>Orders.</h1>
+                <p>
+                  {orders.length} orders ·{" "}
+                  {orders.filter((o) => o.payment_status === "awaiting_verification").length}{" "}
+                  awaiting payment verification
+                </p>
+              </div>
+              {orders.length > 0 && (
+                <button
+                  type="button"
+                  className="outline-button"
+                  onClick={() => {
+                    const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                    const header = ["Order ID", "Date", "Status", "Payment Status", "Total (INR)", "Customer", "Phone", "City", "PIN", "Tracking"].map(escCsv).join(",");
+                    const rowsCsv = orders.map((o) => [
+                      o.id,
+                      o.created_at,
+                      o.status,
+                      o.payment_status,
+                      (Number(o.total || 0) / 100).toFixed(2),
+                      o.address?.name || "",
+                      o.address?.phone || "",
+                      o.address?.city || "",
+                      o.address?.pincode || "",
+                      o.tracking || "",
+                    ].map(escCsv).join(","));
+                    const blob = new Blob([[header, ...rowsCsv].join("\n")], { type: "text/csv;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `eatone-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  Export CSV
+                </button>
+              )}
+            </div>
+            <div className="shop-controls" style={{ marginBottom: 18 }}>
+              <div className="search-box">
+                <Search size={16} />
+                <input
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="Search order ID, name, phone, or email…"
+                />
+              </div>
+              <div className="chips">
+                {[
+                  ["all", "All"],
+                  ["awaiting_verification", "Verify UPI"],
+                  ["confirmed", "Confirmed"],
+                  ["packing", "Packing"],
+                  ["shipped", "Shipped"],
+                  ["delivered", "Delivered"],
+                  ["canceled", "Canceled"],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={orderFilter === val ? "chip active" : "chip"}
+                    onClick={() => setOrderFilter(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(() => {
+              const q = orderSearch.trim().toLowerCase();
+              const filteredOrders = orders.filter((o) => {
+                if (orderFilter === "awaiting_verification" && o.payment_status !== "awaiting_verification") return false;
+                if (orderFilter !== "all" && orderFilter !== "awaiting_verification" && o.status !== orderFilter) return false;
+                if (!q) return true;
+                return [o.id, o.email, o.address?.name, o.address?.phone, o.address?.city]
+                  .some((v) => String(v || "").toLowerCase().includes(q));
+              });
+              return filteredOrders.length ? (
+                filteredOrders.map((o) => (
+                  <OrderCard key={o.id} order={o} reload={load} admin />
+                ))
+              ) : (
+                <Empty
+                  icon={ShoppingBag}
+                  title={orders.length ? "No matching orders" : "The first little order is on its way"}
+                  description={orders.length ? "Try clearing the search or status filter." : "Customer orders will appear here, ready to pack and send."}
+                  action={null}
+                />
+              );
+            })()}
           </>
         ) : tab === "subscribers" ? (
           <>
@@ -723,7 +800,7 @@ function ProductForm({ initial, close, saved }) {
   );
   return (
     <>
-      <button className="text-link" onClick={close}>
+      <button type="button" className="text-link" onClick={close}>
         <ArrowLeft size={16} />
         Back to products
       </button>
@@ -883,6 +960,10 @@ function ProductForm({ initial, close, saved }) {
               onChange={async (e) => {
                 const f = e.target.files[0];
                 if (!f) return;
+                if (f.size > imageUploadMaxBytes) {
+                  setError(imageUploadSizeError);
+                  return;
+                }
                 setUploading(true);
                 setError("");
                 try {
@@ -1084,16 +1165,16 @@ function ProductForm({ initial, close, saved }) {
         <section className="panel">
           <h2>05 · Nutrition & care</h2>
           <div className="form-grid">
-            {Object.keys(p.nutrition).map((key) => (
+            {Object.keys(p.nutrition || {}).map((key) => (
               <label key={key} className="capitalize">
                 {key}
                 {key === "serving" ? " size" : " (include unit)"}
                 <input
-                  value={p.nutrition[key]}
+                  value={p.nutrition?.[key] ?? ""}
                   onChange={(e) =>
                     setP({
                       ...p,
-                      nutrition: { ...p.nutrition, [key]: e.target.value },
+                      nutrition: { ...(p.nutrition || {}), [key]: e.target.value },
                     })
                   }
                   placeholder={key === "serving" ? "e.g. 30 g" : "e.g. 4 g"}
@@ -1151,6 +1232,17 @@ function SettingsForm() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [upiUploading, setUpiUploading] = useState(false);
+  useEffect(() => {
+    setS({
+      ...config.settings,
+      instagramReels: Array.isArray(config.settings.instagramReels)
+        ? config.settings.instagramReels
+        : [],
+      customerReviews: Array.isArray(config.settings.customerReviews)
+        ? config.settings.customerReviews
+        : [],
+    });
+  }, [config.settings]);
   const field = (key, label, area = false) => (
     <label className={area ? "full" : ""}>
       {label}
@@ -1162,10 +1254,8 @@ function SettingsForm() {
         />
       ) : (
         <input
-          type={
-            "text"
-          }
-          value={s[key]}
+          type="text"
+          value={s[key] ?? ""}
           onChange={(e) => setS({ ...s, [key]: e.target.value })}
         />
       )}

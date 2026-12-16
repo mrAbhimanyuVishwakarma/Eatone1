@@ -342,7 +342,13 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
   assert.match(retrySubmission.provider_order_id, /^payment-proofs\/[a-f0-9-]+\.png$/);
   proofPaths.add(retrySubmission.provider_order_id);
   assert.equal((await review("verify")).status, 200);
-  assert.equal((await req("/guest/orders", { cookie: guestCookie })).data.orders[0].payment_status, "paid");
+  const guestOrdersRes = await req("/guest/orders", { cookie: guestCookie });
+  const guestOrder = guestOrdersRes.data.orders[0];
+  assert.equal(guestOrder.payment_status, "paid");
+  assert.equal(guestOrder.address.line1, undefined);
+  assert.match(guestOrder.address.phone, /^\*{6}\d{4}$/);
+  assert.equal(guestOrder.user_id, undefined);
+  assert.equal(guestOrder.idempotency_key, undefined);
   assert.equal((await fulfil()).status, 200);
   assert.equal(
     (
@@ -503,6 +509,68 @@ test("carts are isolated per authenticated user and reject unauthenticated acces
   assert.deepEqual((await req("/cart", { cookie: cookieB })).data.items, [
     { id: "brownie-1", weight: "250g", quantity: 1 },
   ]);
+});
+test("config hides coupon codes publicly, cancel restores stock, and Google OAuth validates state", async () => {
+  await req("/admin/settings", {
+    method: "PUT",
+    cookie: adminCookie,
+    body: { couponCode: "SAVE15", couponPercent: "15" },
+  });
+  const pubCfg = await req("/config");
+  assert.equal(pubCfg.data.settings.hasActiveCoupon, true);
+  assert.equal(pubCfg.data.settings.couponCode, undefined);
+  assert.equal(pubCfg.data.settings.couponPercent, undefined);
+  const custCfg = await req("/config", { cookie: otherCookie });
+  assert.equal(custCfg.data.settings.couponCode, undefined);
+  const adminCfg = await req("/config", { cookie: adminCookie });
+  assert.equal(adminCfg.data.settings.couponCode, "SAVE15");
+
+  const prod = (await req("/products")).data.products.find((p) => p.id === productId);
+  await req(`/admin/products/${productId}`, {
+    method: "PUT",
+    cookie: adminCookie,
+    body: { ...prod, stock: 5 },
+  });
+  const co = await req("/checkout", {
+    method: "POST",
+    cookie: otherCookie,
+    body: {
+      items: [{ id: productId, quantity: 1 }],
+      address: {
+        name: "Cancel Tester",
+        phone: "9876543211",
+        line1: "12 MG Road",
+        line2: "",
+        city: "Bangalore",
+        state: "Karnataka",
+        pincode: "560001",
+      },
+      idempotencyKey: randomUUID(),
+    },
+  });
+  assert.equal(co.status, 200);
+  const cancelOrderId = co.data.order.id;
+  assert.equal((await req("/products")).data.products.find((p) => p.id === productId).stock, 4);
+  const otherGuest = (await req("/checkout/guest-session", { method: "POST" })).cookie;
+  assert.equal((await req(`/orders/${cancelOrderId}/cancel`, { method: "POST", cookie: otherGuest })).status, 404);
+  const canceled = await req(`/orders/${cancelOrderId}/cancel`, { method: "POST", cookie: otherCookie });
+  assert.equal(canceled.status, 200);
+  assert.equal(canceled.data.order.status, "canceled");
+  assert.equal(canceled.data.order.payment_status, "canceled");
+  assert.equal((await req("/products")).data.products.find((p) => p.id === productId).stock, 5);
+
+  await req("/admin/settings", {
+    method: "PUT",
+    cookie: adminCookie,
+    body: { couponCode: "", couponPercent: "0" },
+  });
+
+  const gStart = await fetch(base + "/api/auth/google", { redirect: "manual" });
+  assert.equal(gStart.status, 302);
+  assert.match(gStart.headers.get("location") || "", /^\/login\?error=/);
+  const gCb = await fetch(base + "/api/auth/google/callback?state=bad&code=abc", { redirect: "manual" });
+  assert.equal(gCb.status, 302);
+  assert.match(gCb.headers.get("location") || "", /^\/login\?error=/);
 });
 test("password reset via 6-digit email OTP enforces attempt limits and revokes old sessions", async () => {
   const outboxPath = path.join(temp, "otp-outbox.jsonl");

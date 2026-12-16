@@ -9,6 +9,9 @@ export const commonProductDefaults = {
   storage:
     "Store in a cool, dry place in an airtight container. Refrigerate after opening if advised on the pack.",
   status: "live",
+  badge: "",
+  pieces: "",
+  highlights: "",
 };
 
 export const catalogProducts = [

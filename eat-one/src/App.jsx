@@ -126,7 +126,14 @@ export function Link({ to, children, ...props }) {
       href={to}
       {...props}
       onClick={(e) => {
-        if (!e.ctrlKey && !e.metaKey && !props.target) {
+        if (
+          e.button === 0 &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey &&
+          !e.altKey &&
+          !props.target
+        ) {
           e.preventDefault();
           history.pushState({}, "", to);
           dispatchEvent(new PopStateEvent("popstate"));
@@ -197,7 +204,12 @@ export default function App() {
     addEventListener("popstate", handler);
     const onScroll = () => setScrolled(window.scrollY > 36);
     addEventListener("scroll", onScroll, { passive: true });
-    Promise.all([reload(), api("/auth/me").then((d) => setUser(d.user))])
+    Promise.all([
+      reload(),
+      api("/auth/me")
+        .then((d) => setUser(d.user))
+        .catch(() => setUser(null)),
+    ])
       .catch((e) => setLoadError(e.message))
       .finally(() => setLoading(false));
     return () => {
@@ -323,19 +335,10 @@ export default function App() {
       const el = document.querySelector(selector);
       if (el && val) el.setAttribute(attr, val);
     };
-    setMeta('meta[name="description"]', "content", meta.desc);
-    setMeta('meta[name="robots"]', "content", isPrivate ? "noindex, nofollow" : "index, follow");
-    setMeta('link[rel="canonical"]', "href", `${origin}${p === "/" ? "/" : p}`);
-    setMeta('meta[property="og:title"]', "content", meta.title);
-    setMeta('meta[property="og:description"]', "content", meta.desc);
-    setMeta('meta[property="og:url"]', "content", `${origin}${p === "/" ? "/" : p}`);
-    if (meta.image) setMeta('meta[property="og:image"]', "content", meta.image);
-    setMeta('meta[name="twitter:title"]', "content", meta.title);
-    setMeta('meta[name="twitter:description"]', "content", meta.desc);
     const isKnown =
       p === "/" ||
       p === "/shop" ||
-      p.startsWith("/product/") ||
+      (p.startsWith("/product/") && Boolean(products.find((prod) => prod.slug === slug))) ||
       p === "/wishlist" ||
       p === "/login" ||
       p === "/checkout" ||
@@ -348,34 +351,48 @@ export default function App() {
       p === "/faq" ||
       p === "/contact" ||
       p.startsWith("/policies/");
+    setMeta('meta[name="description"]', "content", meta.desc);
+    setMeta('meta[name="robots"]', "content", isPrivate || !isKnown ? "noindex, nofollow" : "index, follow");
+    setMeta('link[rel="canonical"]', "href", `${origin}${p === "/" ? "/" : p}`);
+    setMeta('meta[property="og:title"]', "content", meta.title);
+    setMeta('meta[property="og:description"]', "content", meta.desc);
+    setMeta('meta[property="og:url"]', "content", `${origin}${p === "/" ? "/" : p}`);
+    setMeta('meta[property="og:image"]', "content", meta.image || `${origin}/images/eatone-logo.png`);
+    setMeta('meta[name="twitter:title"]', "content", meta.title);
+    setMeta('meta[name="twitter:description"]', "content", meta.desc);
     if (isKnown) recordLastValidRoute(route);
   }, [route, products]);
   function add(p, selectedWeight) {
     const v = resolveVariant(p, selectedWeight);
     const targetKey = cartItemKey({ id: p.id, weight: v.weight });
-    let blockedReason = "";
+    const totalForProduct = cart
+      .filter((x) => x.id === p.id)
+      .reduce((sum, x) => sum + x.quantity, 0);
+    if (totalForProduct >= MAX_PACKS_PER_PRODUCT) {
+      toast(`Max ${MAX_PACKS_PER_PRODUCT} packs per item. Message us on WhatsApp for bulk orders!`);
+      return;
+    }
+    if (totalForProduct >= p.stock) {
+      toast("That’s all the stock available right now.");
+      return;
+    }
     setCart((c) => {
-      const totalForProduct = c
+      const currentTotal = c
         .filter((x) => x.id === p.id)
         .reduce((sum, x) => sum + x.quantity, 0);
-      if (totalForProduct >= MAX_PACKS_PER_PRODUCT) {
-        blockedReason = `Max ${MAX_PACKS_PER_PRODUCT} packs per item. Message us on WhatsApp for bulk orders!`;
-        return c;
-      }
-      if (totalForProduct >= p.stock) {
-        blockedReason = "That’s all the stock available right now.";
-        return c;
-      }
-      const old = c.find((x) => cartItemKey(x) === targetKey || (!x.weight && x.id === p.id && targetKey === cartItemKey({ id: p.id, weight: resolveVariant(p).weight })));
+      if (currentTotal >= MAX_PACKS_PER_PRODUCT || currentTotal >= p.stock) return c;
+      const old = c.find(
+        (x) =>
+          cartItemKey(x) === targetKey ||
+          (!x.weight && x.id === p.id && targetKey === cartItemKey({ id: p.id, weight: resolveVariant(p).weight })),
+      );
       return old
         ? c.map((x) =>
-            x === old
-              ? { ...x, weight: v.weight, quantity: x.quantity + 1 }
-              : x,
+            x === old ? { ...x, weight: v.weight, quantity: x.quantity + 1 } : x,
           )
         : [...c, { id: p.id, weight: v.weight, quantity: 1 }];
     });
-    toast(blockedReason || "A little joy added to your bag.");
+    toast("A little joy added to your bag.");
   }
   async function wish(id) {
     if (!user) {
@@ -423,7 +440,7 @@ export default function App() {
         Skip to content
       </a>
       <div className="announcement">
-        {config?.settings.announcement ||
+        {config?.settings?.announcement ||
           "Little bites. Thoughtful ingredients. Made with love in Bangalore."}
         <span>
           Find your happy snack <Sparkles size={12} />
@@ -454,7 +471,7 @@ export default function App() {
           <Link to="/journal">The snack journal</Link>
           <Link to="/faq">FAQ</Link>
           <Link
-            className={pathname === "/account/orders" ? "active" : ""}
+            className={pathname === "/track-order" ? "active" : ""}
             to="/track-order"
           >
             Track order
@@ -796,7 +813,7 @@ function Product({ slug }) {
   const variants = p?.variants?.length
     ? p.variants
     : p
-      ? [{ weight: p.weight, price: p.price, mrp: p.mrp }]
+      ? [{ weight: p.weight, price: p.price, mrp: p.mrp, pieces: p.pieces || "" }]
       : [];
   const [selectedWeight, setSelectedWeight] = useState("");
   useEffect(() => {
@@ -866,8 +883,8 @@ function Product({ slug }) {
               {[...(p.benefits ? p.benefits.split("\n") : []), ...(p.highlights ? p.highlights.split("\n") : [])]
                 .map((t) => t.trim())
                 .filter(Boolean)
-                .map((t) => (
-                  <span key={t}>
+                .map((t, idx) => (
+                  <span key={`${idx}-${t}`}>
                     <Check size={15} />
                     {t}
                   </span>
@@ -941,7 +958,7 @@ function Product({ slug }) {
             ) : tab === "nutrition" ? (
               <>
                 <h3>Know your numbers</h3>
-                {Object.values(p.nutrition).some(Boolean) ? (
+                {p.nutrition && Object.values(p.nutrition).some(Boolean) ? (
                   <dl className="nutrition">
                     {Object.entries(p.nutrition)
                       .filter(([, v]) => v)
@@ -1016,7 +1033,7 @@ function Wishlist() {
   );
 }
 function Cart({ close }) {
-  const { cart, setCart, products, config } = useStore();
+  const { cart, setCart, products, config, toast } = useStore();
   const rows = cart.map((i) => {
     const p = products.find((prod) => prod.id === i.id);
     const v = p ? resolveVariant(p, i.weight) : null;
@@ -1059,9 +1076,9 @@ function Cart({ close }) {
       >
         <div className="drawer-header">
           <h2>
-            Your happy little bag <span>({cart.length})</span>
+            Your happy little bag <span>({cart.reduce((s, i) => s + i.quantity, 0)})</span>
           </h2>
-          <button onClick={close} aria-label="Close bag" autoFocus>
+          <button type="button" onClick={close} aria-label="Close bag" autoFocus>
             <X />
           </button>
         </div>
@@ -1102,6 +1119,7 @@ function Cart({ close }) {
                         <small>{i.v.weight}</small>
                         <div className="quantity">
                           <button
+                            type="button"
                             aria-label={"Decrease " + i.p.name}
                             onClick={() =>
                               setCart((c) =>
@@ -1119,14 +1137,23 @@ function Cart({ close }) {
                           </button>
                           <span>{i.quantity}</span>
                           <button
+                            type="button"
                             aria-label={"Increase " + i.p.name}
-                            disabled={i.quantity >= i.p.stock}
+                            disabled={
+                              cart
+                                .filter((x) => x.id === i.p.id)
+                                .reduce((sum, x) => sum + x.quantity, 0) >= i.p.stock
+                            }
                             onClick={() => {
                               const totalForProduct = cart
                                 .filter((x) => x.id === i.p.id)
                                 .reduce((sum, x) => sum + x.quantity, 0);
                               if (totalForProduct >= MAX_PACKS_PER_PRODUCT) {
                                 toast(`Max ${MAX_PACKS_PER_PRODUCT} packs per item. Message us on WhatsApp for bulk orders!`);
+                                return;
+                              }
+                              if (totalForProduct >= i.p.stock) {
+                                toast("That’s all the stock available right now.");
                                 return;
                               }
                               setCart((c) =>

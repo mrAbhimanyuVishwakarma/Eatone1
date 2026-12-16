@@ -3,7 +3,7 @@ import {promisify} from 'node:util';
 import {query} from './db.mjs';
 const derive=promisify(scrypt);
 export async function hashPassword(password){const salt=randomBytes(16).toString('hex');const hash=await derive(password,salt,64);return `${salt}:${hash.toString('hex')}`;}
-export async function checkPassword(password,stored){const [salt,hex]=stored.split(':');const hash=await derive(password,salt,64);return timingSafeEqual(hash,Buffer.from(hex,'hex'));}
+export async function checkPassword(password,stored){if(typeof stored!=='string'||!stored.includes(':'))return false;const [salt,hex]=stored.split(':');if(!salt||!/^[a-f0-9]{128}$/i.test(hex||''))return false;const hash=await derive(password,salt,64);const expected=Buffer.from(hex,'hex');return hash.length===expected.length&&timingSafeEqual(hash,expected);}
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const accountCookie = 'eatone_session';
 const guestCookie = 'eatone_guest';
@@ -18,6 +18,11 @@ export async function createSession(res, userId, { guest = false } = {}) {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
     maxAge: sessionLifetime, path: guest ? '/api' : '/',
   });
+  if (!guest) {
+    res.clearCookie(guestCookie, {
+      httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/api',
+    });
+  }
 }
 
 async function readSession(req, name) {
@@ -34,9 +39,13 @@ async function readSession(req, name) {
 }
 
 export async function auth(req, res, next) {
-  const { user, sessionDigest } = await readSession(req, accountCookie);
-  if (user && user.role !== 'guest') Object.assign(req, { user, sessionDigest });
-  next();
+  try {
+    const { user, sessionDigest } = await readSession(req, accountCookie);
+    if (user && user.role !== 'guest') Object.assign(req, { user, sessionDigest });
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function authenticateGuest(req) {
@@ -45,10 +54,14 @@ export async function authenticateGuest(req) {
 }
 
 export async function requireOrderOwnerSession(req, res, next) {
-  req.guest = await authenticateGuest(req);
-  if (!req.user && !req.guest)
-    return res.status(401).json({ error: 'Open the order from your original checkout browser or sign in.' });
-  next();
+  try {
+    req.guest = await authenticateGuest(req);
+    if (!req.user && !req.guest)
+      return res.status(401).json({ error: 'Open the order from your original checkout browser or sign in.' });
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 export const requireUser=(req,res,next)=>req.user?next():res.status(401).json({error:'Please sign in to continue.'});
 export const requireAdmin=(req,res,next)=>req.user?.role==='admin'?next():res.status(403).json({error:'Administrator access required.'});

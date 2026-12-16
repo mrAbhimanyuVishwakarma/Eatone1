@@ -24,6 +24,9 @@ try {
     "storage",
     "status",
     "featured",
+    "badge",
+    "pieces",
+    "highlights",
   ];
   const inserted = await transaction(async (q) => {
     let count = 0;

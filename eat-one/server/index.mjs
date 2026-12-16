@@ -11,7 +11,13 @@ import { calculateShipping, productWeightGrams } from "../src/shipping.js";
 import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
 import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
-import { sendOtpEmail } from "./mailer.mjs";
+import {
+  sendOtpEmail,
+  sendOrderPlacedEmail,
+  sendPaymentStatusEmail,
+  sendOrderShippedEmail,
+  sendAdminOrderAlertEmail,
+} from "./mailer.mjs";
 import {
   auth,
   authenticateGuest,
@@ -90,6 +96,20 @@ const loginLimit = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many attempts. Please try again in 15 minutes." },
 });
+const publicActionLimit = rateLimit({
+  windowMs: 15 * 60000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many requests. Please try again shortly." },
+});
+const paymentActionLimit = rateLimit({
+  windowMs: 15 * 60000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many payment attempts. Please try again shortly." },
+});
 const otpLimit = rateLimit({
   windowMs: 15 * 60000,
   limit: 15,
@@ -113,8 +133,13 @@ app.post(
       return res.status(503).json({ error: "Webhook not configured" });
     if (!verifyHmac(req.body, secret, req.headers["x-razorpay-signature"]))
       return res.status(400).json({ error: "Invalid signature" });
-    const event = JSON.parse(req.body);
-    if (event.event === "payment.captured") {
+    let event;
+    try {
+      event = JSON.parse(req.body);
+    } catch {
+      return res.status(400).json({ error: "Invalid webhook payload" });
+    }
+    if (event?.event === "payment.captured" && event?.payload?.payment?.entity) {
       const p = event.payload.payment.entity;
       await markPaid(p.order_id, p);
     }
@@ -187,14 +212,21 @@ const emailValue = (v) => {
   return e;
 };
 const now = () => new Date().toISOString();
-const settings = async (read = query) => ({
-  upiId: "",
-  upiPayeeName: "EatOne",
-  upiQrImage: "",
-  ...JSON.parse(
-    (await read("SELECT value FROM settings WHERE id=?", ["store"]))[0].value,
-  ),
-});
+const settings = async (read = query) => {
+  const rows = await read("SELECT value FROM settings WHERE id=?", ["store"]);
+  let parsed = {};
+  try {
+    parsed = JSON.parse(rows[0]?.value || "{}");
+  } catch {
+    parsed = {};
+  }
+  return {
+    upiId: "",
+    upiPayeeName: "EatOne",
+    upiQrImage: "",
+    ...parsed,
+  };
+};
 const parseVariants = (raw) => {
   if (Array.isArray(raw)) return raw;
   try {
@@ -226,6 +258,21 @@ const parseOrder = (o) => ({
   items: JSON.parse(o.items),
   address: JSON.parse(o.address),
 });
+const sanitizeCustomerOrder = (order, { maskGuestAddress = false } = {}) => {
+  const clean = { ...order };
+  delete clean.user_id;
+  delete clean.idempotency_key;
+  if (maskGuestAddress && clean.address) {
+    clean.address = {
+      name: clean.address.name || "",
+      phone: clean.address.phone ? `******${String(clean.address.phone).slice(-4)}` : "",
+      city: clean.address.city || "",
+      state: clean.address.state || "",
+      pincode: clean.address.pincode || "",
+    };
+  }
+  return clean;
+};
 async function expireAbandonedOrders() {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   return transaction(async (q) => {
@@ -244,9 +291,22 @@ async function expireAbandonedOrders() {
 }
 app.get("/api/config", async (req, res) => {
   const storeSettings = await settings();
+  const activeCoupon = String(storeSettings.couponCode || "").trim();
+  const couponPercent = Number(storeSettings.couponPercent || 0);
+  const publicSettings = { ...storeSettings };
+  if (req.user?.role !== "admin") {
+    delete publicSettings.couponCode;
+    delete publicSettings.couponPercent;
+    publicSettings.hasActiveCoupon = Boolean(
+      activeCoupon && Number.isInteger(couponPercent) && couponPercent >= 1 && couponPercent <= 90,
+    );
+  }
   res.json({
-    settings: storeSettings,
+    settings: publicSettings,
     paymentMode,
+    googleLoginEnabled: Boolean(
+      process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
+    ),
     paymentReady:
       paymentMode === "test" ||
       (paymentMode === "upi_manual" && privateBlobConfigured && !!(storeSettings.upiId || storeSettings.upiQrImage)) ||
@@ -263,7 +323,127 @@ app.get("/api/config", async (req, res) => {
   });
 });
 app.get("/api/auth/me", (req, res) => res.json({ user: req.user || null }));
-app.post("/api/track-order", loginLimit, async (req, res) => {
+function oauthOrigin(req) {
+  const configured = String(process.env.SITE_ORIGIN || "")
+    .split(",")[0]
+    .trim()
+    .replace(/\/+$/, "");
+  if (configured) return configured;
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  const proto = String(req.headers["x-forwarded-proto"] || (production ? "https" : "http")).split(",")[0].trim();
+  return host ? `${proto}://${host}` : `http://localhost:${process.env.PORT || 3000}`;
+}
+function safeNextPath(raw) {
+  const s = String(raw || "");
+  if (s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/admin")) return s;
+  return "/account";
+}
+app.get("/api/auth/google", loginLimit, (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const nextPath = safeNextPath(req.query.next);
+  if (!clientId || !clientSecret) {
+    return res.redirect(`/login?error=${encodeURIComponent("Google sign-in is not configured yet.")}`);
+  }
+  const state = randomBytes(24).toString("hex");
+  res.cookie("eatone_oauth_state", JSON.stringify({ state, next: nextPath }), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: production,
+    maxAge: 10 * 60 * 1000,
+    path: "/api/auth/google",
+  });
+  const redirectUri = `${oauthOrigin(req)}/api/auth/google/callback`;
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+    prompt: "select_account",
+  });
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+app.get("/api/auth/google/callback", loginLimit, async (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const rawCookie = (req.headers.cookie || "")
+    .split(";")
+    .map((v) => v.trim())
+    .find((v) => v.startsWith("eatone_oauth_state="))
+    ?.slice("eatone_oauth_state=".length);
+  res.clearCookie("eatone_oauth_state", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: production,
+    path: "/api/auth/google",
+  });
+  let saved = null;
+  try {
+    saved = rawCookie ? JSON.parse(decodeURIComponent(rawCookie)) : null;
+  } catch {
+    saved = null;
+  }
+  const state = String(req.query.state || "");
+  const code = String(req.query.code || "");
+  const expectedState = String(saved?.state || "");
+  const stateMatches =
+    Boolean(state) &&
+    state.length === expectedState.length &&
+    timingSafeEqual(Buffer.from(state), Buffer.from(expectedState));
+  if (!clientId || !clientSecret || !code || !stateMatches) {
+    return res.redirect(`/login?error=${encodeURIComponent("Google sign-in could not be verified. Please try again.")}`);
+  }
+  const redirectUri = `${oauthOrigin(req)}/api/auth/google/callback`;
+  try {
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code",
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const tokenData = await tokenRes.json().catch(() => ({}));
+    if (!tokenRes.ok || !tokenData.access_token) {
+      return res.redirect(`/login?error=${encodeURIComponent("Google sign-in failed. Please try again.")}`);
+    }
+    const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    const profile = await userRes.json().catch(() => ({}));
+    const email = String(profile.email || "").trim().toLowerCase();
+    if (!userRes.ok || !email || !profile.email_verified) {
+      return res.redirect(`/login?error=${encodeURIComponent("Please use a verified Google email address.")}`);
+    }
+    const [existing] = await query("SELECT id, role FROM users WHERE email=?", [email]);
+    let userId;
+    if (existing) {
+      if (existing.role !== "customer") {
+        return res.redirect(`/login?error=${encodeURIComponent("Admin accounts must sign in with password at /admin.")}`);
+      }
+      userId = existing.id;
+    } else {
+      userId = randomUUID();
+      const name = String(profile.name || email.split("@")[0] || "EatOne Friend").trim().slice(0, 80) || "EatOne Friend";
+      const randomSecret = await hashPassword(randomBytes(32).toString("hex"));
+      await query(
+        "INSERT INTO users(id,email,name,password,role,created_at) VALUES(?,?,?,?,?,?)",
+        [userId, email, name, randomSecret, "customer", now()],
+      );
+    }
+    await createSession(res, userId);
+    res.redirect(safeNextPath(saved?.next));
+  } catch {
+    res.redirect(`/login?error=${encodeURIComponent("Google sign-in is temporarily unavailable.")}`);
+  }
+});
+app.post("/api/track-order", publicActionLimit, async (req, res) => {
   const id = str(req.body.orderId, "Order ID", 5, 30).toUpperCase();
   const phone = str(req.body.phone, "Phone", 10, 15);
   if (!/^[6-9]\d{9}$/.test(phone)) throw fail("Enter a valid 10-digit Indian mobile number.");
@@ -278,7 +458,7 @@ app.post("/api/track-order", loginLimit, async (req, res) => {
   delete order.idempotency_key;
   res.json({ order });
 });
-app.post("/api/coupons/validate", loginLimit, async (req, res) => {
+app.post("/api/coupons/validate", publicActionLimit, async (req, res) => {
   const code = str(req.body.code, "Coupon code", 2, 40).toUpperCase();
   const store = await settings();
   const active = String(store.couponCode || "").trim().toUpperCase();
@@ -437,6 +617,7 @@ app.get("/api/media/products/:filename", async (req, res) => {
   if (!/^[a-f0-9-]+\.(jpg|png|webp)$/.test(req.params.filename))
     throw fail("Image not found.", 404);
   const result = await get(`products/${req.params.filename}`, { access: "private" });
+  if (!result) throw fail("Image not found.", 404);
   if (result.statusCode !== 200) return res.status(304).end();
   res.set({ "Content-Type": result.blob.contentType, "Content-Length": String(result.blob.size), "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
   Readable.fromWeb(result.stream).pipe(res);
@@ -487,7 +668,7 @@ function addressValue(a) {
     name: str(a.name, "Full name", 2, 80),
     phone: str(a.phone, "Phone", 10, 15),
     line1: str(a.line1, "Address", 5, 200),
-    line2: str(a.line2, "Apartment / landmark", 2, 200),
+    line2: str(a.line2 || "", "Apartment / landmark", 0, 200),
     city: str(a.city, "City", 2, 80),
     state: str(a.state, "State", 2, 80),
     pincode: str(a.pincode, "PIN code", 6, 6),
@@ -565,12 +746,12 @@ app.delete("/api/cart", requireUser, async (req, res) => {
   await query("DELETE FROM carts WHERE user_id=?", [req.user.id]);
   res.json({ ok: true });
 });
-async function orderHistory(ownerId) {
+async function orderHistory(ownerId, { maskGuestAddress = false } = {}) {
   await expireAbandonedOrders();
   return (await query(
     "SELECT * FROM orders WHERE user_id=? AND payment_status NOT IN ('pending', 'failed', 'expired') ORDER BY created_at DESC",
     [ownerId],
-  )).map(parseOrder);
+  )).map((row) => sanitizeCustomerOrder(parseOrder(row), { maskGuestAddress }));
 }
 app.get("/api/orders", requireUser, async (req, res) => {
   res.json({ orders: await orderHistory(req.user.id) });
@@ -578,7 +759,7 @@ app.get("/api/orders", requireUser, async (req, res) => {
 app.get("/api/guest/orders", async (req, res) => {
   if (req.user) return res.json({ orders: [] });
   const guest = await authenticateGuest(req);
-  res.json({ orders: guest ? await orderHistory(guest.id) : [] });
+  res.json({ orders: guest ? await orderHistory(guest.id, { maskGuestAddress: true }) : [] });
 });
 async function razorpay(route, body) {
   const key = process.env.RAZORPAY_KEY_ID,
@@ -867,7 +1048,7 @@ const proofUpload = multer({
 app.post(
   "/api/orders/:id/payment-proof",
   requireOrderOwnerSession,
-  loginLimit,
+  paymentActionLimit,
   proofUpload.single("image"),
   async (req, res) => {
     const reference = str(req.body.reference, "UPI transaction ID", 6, 100);
@@ -910,17 +1091,48 @@ app.post(
         return { ...current, payment_status: "awaiting_verification", payment_id: reference, provider_order_id: blob.pathname };
       });
     } catch (error) {
-      // Keep the image if the database outcome is unknown. A committed order may reference it.
-      if (error.status === 409 || error.code === "23505") {
-        await del(blob.pathname).catch(() => console.error("Unused payment proof cleanup failed."));
-      }
+      await del(blob.pathname).catch(() => console.error("Unused payment proof cleanup failed."));
       throw error;
     }
-    res.json({ order: parseOrder(updated) });
+    const parsedOrder = parseOrder(updated);
+    const storeSettings = await settings().catch(() => ({}));
+    if (req.user?.email) {
+      await sendOrderPlacedEmail({ to: req.user.email, order: parsedOrder });
+    }
+    await sendAdminOrderAlertEmail({
+      to: storeSettings.contactEmail || process.env.ADMIN_EMAIL,
+      order: parsedOrder,
+      event: "UPI payment proof submitted",
+    });
+    res.json({
+      order: sanitizeCustomerOrder(parsedOrder, { maskGuestAddress: !req.user }),
+    });
   },
 );
+app.post("/api/orders/:id/cancel", requireOrderOwnerSession, async (req, res) => {
+  const cancelled = await transaction(async (q) => {
+    const [o] = await q(
+      "SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
+      [req.params.id],
+    );
+    if (!ownsOrder(req, o)) throw fail("Order not found.", 404);
+    if (o.status !== "pending" || !["pending", "rejected"].includes(o.payment_status)) {
+      throw fail("Only unpaid pending orders can be canceled.", 409);
+    }
+    await q("UPDATE orders SET status='canceled',payment_status='canceled' WHERE id=?", [o.id]);
+    let items = [];
+    try { items = JSON.parse(o.items); } catch { items = []; }
+    for (const item of items) {
+      await q("UPDATE products SET stock=stock-? WHERE id=?", [-Number(item.quantity || 0), item.id]);
+    }
+    return parseOrder({ ...o, status: "canceled", payment_status: "canceled" });
+  });
+  res.json({
+    order: sanitizeCustomerOrder(cancelled, { maskGuestAddress: !req.user }),
+  });
+});
 app.post("/api/payments/verify", requireOrderOwnerSession, async (req, res) => {
-  if (paymentMode !== "razorpay")
+  if (paymentMode !== "razorpay" || !process.env.RAZORPAY_KEY_SECRET)
     throw fail("Online payments are unavailable.", 503);
   const id = str(req.body.razorpay_order_id, "Payment order", 5, 100),
     pid = str(req.body.razorpay_payment_id, "Payment", 5, 100);
@@ -938,12 +1150,24 @@ app.post("/api/payments/verify", requireOrderOwnerSession, async (req, res) => {
   )
     throw fail("Payment signature could not be verified.");
   const p = await razorpay(`payments/${encodeURIComponent(pid)}`);
-  res.json({ order: await markPaid(id, p) });
+  const paidOrder = await markPaid(id, p);
+  const storeSettings = await settings().catch(() => ({}));
+  if (req.user?.email) {
+    await sendOrderPlacedEmail({ to: req.user.email, order: paidOrder });
+  }
+  await sendAdminOrderAlertEmail({
+    to: storeSettings.contactEmail || process.env.ADMIN_EMAIL,
+    order: paidOrder,
+    event: "New paid order (Razorpay)",
+  });
+  res.json({
+    order: sanitizeCustomerOrder(paidOrder, { maskGuestAddress: !req.user }),
+  });
 });
 app.post(
   "/api/orders/:id/payment-session",
   requireOrderOwnerSession,
-  loginLimit,
+  paymentActionLimit,
   async (req, res) => {
     if (paymentMode !== "razorpay")
       throw fail("Online payments are unavailable.", 503);
@@ -993,7 +1217,7 @@ app.post("/api/orders/:id/reconcile", requireOrderOwnerSession, async (req, res)
     );
   res.json({ order: await markPaid(o.provider_order_id, captured) });
 });
-app.post("/api/subscribe", loginLimit, async (req, res) => {
+app.post("/api/subscribe", publicActionLimit, async (req, res) => {
   const email = emailValue(req.body.email);
   if (req.body.consent !== true) throw fail("Please agree to receive updates.");
   await query(
@@ -1167,6 +1391,10 @@ app.get("/api/admin/insights", async (req, res) => {
     process.env.RAZORPAY_KEY_SECRET,
     process.env.RAZORPAY_WEBHOOK_SECRET,
   ].filter(Boolean).length;
+  const storeSettings = await settings().catch(() => ({}));
+  const upiReady =
+    privateBlobConfigured &&
+    Boolean(storeSettings.upiId || storeSettings.upiQrImage);
   const services = [
     {
       key: "api",
@@ -1176,15 +1404,19 @@ app.get("/api/admin/insights", async (req, res) => {
     },
     {
       key: "database",
-      name: mongo ? "MongoDB Atlas database" : "PostgreSQL database",
+      name: mongo
+        ? "MongoDB Atlas database"
+        : postgres
+          ? "PostgreSQL database"
+          : "SQLite (local) database",
       status: databaseLatencyMs < 800 ? "green" : "orange",
       detail: `Connected in ${databaseLatencyMs} ms.`,
     },
     {
       key: "storage",
       name: "Product image storage",
-      status: process.env.BLOB_READ_WRITE_TOKEN ? "green" : "orange",
-      detail: process.env.BLOB_READ_WRITE_TOKEN
+      status: privateBlobConfigured ? "green" : "orange",
+      detail: privateBlobConfigured
         ? "Permanent cloud uploads are configured."
         : "Bundled images work; permanent admin uploads still need Vercel Blob.",
     },
@@ -1192,14 +1424,16 @@ app.get("/api/admin/insights", async (req, res) => {
       key: "payments",
       name: paymentMode === "upi_manual" ? "Manual UPI verification" : "Razorpay payments",
       status:
-        paymentMode === "upi_manual" || (paymentMode === "razorpay" && razorpayParts === 3)
+        (paymentMode === "upi_manual" && upiReady) || (paymentMode === "razorpay" && razorpayParts === 3)
           ? "green"
           : paymentMode === "razorpay" && razorpayParts > 0
             ? "red"
             : "orange",
       detail:
         paymentMode === "upi_manual"
-          ? "Customers submit a UPI transaction ID and screenshot; an admin must match each payment before fulfilment."
+          ? upiReady
+            ? "Customers submit a UPI transaction ID and screenshot; an admin must match each payment before fulfilment."
+            : "Add your UPI ID or QR image in Store settings and ensure Vercel Blob is configured."
           : paymentMode === "razorpay" && razorpayParts === 3
           ? "Payment keys and webhook secret are configured."
           : paymentMode === "razorpay" && razorpayParts > 0
@@ -1395,11 +1629,11 @@ app.post("/api/admin/upload", upload.single("image"), async (req, res) => {
     ext = "webp";
   else throw fail("Use a JPG, PNG, or WebP image.");
   const filename = randomUUID() + "." + ext;
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (privateBlobConfigured) {
     const blob = await put("products/" + filename, b, {
       access: "private",
       addRandomSuffix: false,
-      contentType: req.file.mimetype,
+      contentType: ext === "jpg" ? "image/jpeg" : `image/${ext}`,
     });
     return res.json({ url: "/api/media/" + blob.pathname });
   }
@@ -1409,17 +1643,18 @@ app.post("/api/admin/upload", upload.single("image"), async (req, res) => {
 app.put("/api/admin/orders/:id", async (req, res) => {
   const status = str(req.body.status, "Order status");
   const allowed = {
-    confirmed: ["packing"],
-    packing: ["shipped"],
+    confirmed: ["packing", "canceled"],
+    packing: ["shipped", "canceled"],
     shipped: ["delivered"],
     delivered: [],
+    canceled: [],
   };
   const tracking = str(req.body.tracking || "", "Tracking", 0, 300);
   const trackingUrl = str(req.body.trackingUrl || "", "Tracking link", 0, 500);
   if (trackingUrl && !/^https?:\/\//i.test(trackingUrl)) {
     throw fail("Tracking link must start with https:// or http://.");
   }
-  await transaction(async (q) => {
+  const updated = await transaction(async (q) => {
     const [o] = await q(
       "SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""),
       [req.params.id],
@@ -1431,28 +1666,55 @@ app.put("/api/admin/orders/:id", async (req, res) => {
       throw fail("Invalid order status transition.", 409);
     if (status === "shipped" && !tracking)
       throw fail("Add courier and tracking details before shipping.");
+    if (status === "canceled" && o.status !== "canceled") {
+      let items = [];
+      try { items = JSON.parse(o.items); } catch { items = []; }
+      for (const item of items) {
+        await q("UPDATE products SET stock=stock-? WHERE id=?", [-Number(item.quantity || 0), item.id]);
+      }
+    }
     await q("UPDATE orders SET status=?,tracking=?,tracking_url=? WHERE id=?", [
       status,
       tracking,
       trackingUrl,
       o.id,
     ]);
+    return { ...o, status, tracking, tracking_url: trackingUrl };
   });
+  if (status === "shipped") {
+    const [owner] = await query("SELECT email FROM users WHERE id=?", [updated.user_id]);
+    if (owner?.email) {
+      await sendOrderShippedEmail({ to: owner.email, order: parseOrder(updated) });
+    }
+  }
   res.json({ ok: true });
 });
 app.post("/api/admin/orders/:id/verify-payment", async (req, res) => {
   const action = str(req.body.action, "Action");
   if (!["verify", "reject"].includes(action)) throw fail("Invalid payment action.");
-  await transaction(async (q) => {
+  const verifiedOrder = await transaction(async (q) => {
     const [o] = await q("SELECT * FROM orders WHERE id=?" + (postgres ? " FOR UPDATE" : ""), [req.params.id]);
     if (!o) throw fail("Order not found.", 404);
     if (o.status !== "pending" || o.payment_mode !== "upi_manual" || o.payment_status !== "awaiting_verification")
       throw fail("This payment is not awaiting verification.", 409);
-    if (action === "verify")
+    if (action === "verify") {
       await q("UPDATE orders SET payment_status='paid',status='confirmed' WHERE id=?", [o.id]);
-    else
-      await q("UPDATE orders SET payment_status='rejected',payment_id=NULL,provider_order_id=NULL WHERE id=?", [o.id]);
+      return { ...o, payment_status: "paid", status: "confirmed" };
+    }
+    await q("UPDATE orders SET payment_status='rejected',payment_id=NULL,provider_order_id=NULL WHERE id=?", [o.id]);
+    return { ...o, payment_status: "rejected" };
   });
+  if (action === "reject" && verifiedOrder.provider_order_id && privateBlobConfigured) {
+    await del(verifiedOrder.provider_order_id).catch(() => {});
+  }
+  const [owner] = await query("SELECT email FROM users WHERE id=?", [verifiedOrder.user_id]);
+  if (owner?.email) {
+    await sendPaymentStatusEmail({
+      to: owner.email,
+      order: parseOrder(verifiedOrder),
+      verified: action === "verify",
+    });
+  }
   res.json({ ok: true });
 });
 app.get("/api/admin/subscribers", async (req, res) =>
@@ -1490,10 +1752,21 @@ app.put("/api/admin/settings", async (req, res) => {
       throw fail("WhatsApp number must contain digits only.");
     old.whatsapp = w;
   }
+  if ("couponPercent" in b) {
+    const pct = Number(b.couponPercent || 0);
+    if (!Number.isInteger(pct) || pct < 0 || pct > 90)
+      throw fail("Coupon discount must be a whole percentage between 0 and 90.");
+    old.couponPercent = String(pct);
+  }
   if ("instagramReels" in b) {
-    const raw = Array.isArray(b.instagramReels)
-      ? b.instagramReels
-      : JSON.parse(str(b.instagramReels || "[]", "Instagram Reels", 0, 20000));
+    let raw;
+    try {
+      raw = Array.isArray(b.instagramReels)
+        ? b.instagramReels
+        : JSON.parse(str(b.instagramReels || "[]", "Instagram Reels", 0, 20000));
+    } catch {
+      throw fail("Invalid Instagram Reels JSON.");
+    }
     if (!Array.isArray(raw)) throw fail("Invalid Instagram Reels list.");
     old.instagramReels = raw.slice(0, 8).map((r) => ({
       url: str(r.url || "https://www.instagram.com/eat.one1/reels/", "Reel URL", 0, 500),
@@ -1503,9 +1776,14 @@ app.put("/api/admin/settings", async (req, res) => {
     }));
   }
   if ("customerReviews" in b) {
-    const raw = Array.isArray(b.customerReviews)
-      ? b.customerReviews
-      : JSON.parse(str(b.customerReviews || "[]", "Customer reviews", 0, 20000));
+    let raw;
+    try {
+      raw = Array.isArray(b.customerReviews)
+        ? b.customerReviews
+        : JSON.parse(str(b.customerReviews || "[]", "Customer reviews", 0, 20000));
+    } catch {
+      throw fail("Invalid customer reviews JSON.");
+    }
     if (!Array.isArray(raw)) throw fail("Invalid customer reviews list.");
     old.customerReviews = raw.slice(0, 8).map((r) => ({
       quote: str(r.quote || "", "Review quote", 4, 400),
@@ -1534,9 +1812,14 @@ app.put("/api/admin/settings", async (req, res) => {
     )].slice(0, 12);
   }
   if ("crunchCards" in b) {
-    const raw = Array.isArray(b.crunchCards)
-      ? b.crunchCards
-      : JSON.parse(str(b.crunchCards || "[]", "Crunch cards", 0, 20000));
+    let raw;
+    try {
+      raw = Array.isArray(b.crunchCards)
+        ? b.crunchCards
+        : JSON.parse(str(b.crunchCards || "[]", "Crunch cards", 0, 20000));
+    } catch {
+      throw fail("Invalid crunch cards JSON.");
+    }
     if (!Array.isArray(raw)) throw fail("Invalid crunch cards list.");
     old.crunchCards = raw.slice(0, 6).map((c) => ({
       name: str(c.name || "", "Card category", 1, 60),
@@ -1582,6 +1865,10 @@ app.post("/api/admin/credentials", async (req, res) => {
     nextPassword,
     u.id,
   ]);
+  if (req.body?.newPassword) {
+    await query("DELETE FROM sessions WHERE user_id=?", [u.id]);
+    await createSession(res, u.id);
+  }
   res.json({
     ok: true,
     user: { id: u.id, email: nextEmail, name: u.name, role: u.role },

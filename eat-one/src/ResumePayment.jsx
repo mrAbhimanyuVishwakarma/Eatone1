@@ -22,6 +22,7 @@ export default function ResumePayment({ order, reload }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
+      type="button"
       className="button"
       disabled={busy}
       onClick={async () => {
@@ -39,9 +40,9 @@ export default function ResumePayment({ order, reload }) {
             name: "EatOne",
             description: d.order.id,
             prefill: {
-              name: d.order.address.name,
-              email: user?.email,
-              contact: d.order.address.phone,
+              name: d.order.address?.name || "",
+              email: user?.email || "",
+              contact: d.order.address?.phone || "",
             },
             theme: { color: "#304b32" },
             handler: async (response) => {

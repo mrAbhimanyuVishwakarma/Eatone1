@@ -8,16 +8,19 @@ if (!email || !password || password.length < 12)
     "Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) before running npm run admin.",
   );
 await initDB();
-await query(
-  "INSERT INTO users(id,email,name,password,role,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET password=excluded.password,role=excluded.role",
-  [
-    randomUUID(),
-    email,
-    "EatOne Admin",
-    await hashPassword(password),
-    "admin",
-    new Date().toISOString(),
-  ],
-);
-console.log("Administrator account ready for", email);
-await closeDB();
+try {
+  await query(
+    "INSERT INTO users(id,email,name,password,role,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET password=excluded.password,role=excluded.role",
+    [
+      randomUUID(),
+      email,
+      "EatOne Admin",
+      await hashPassword(password),
+      "admin",
+      new Date().toISOString(),
+    ],
+  );
+  console.log("Administrator account ready for", email);
+} finally {
+  await closeDB();
+}

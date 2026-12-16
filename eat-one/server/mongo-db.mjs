@@ -2,7 +2,7 @@ import { MongoClient } from "mongodb";
 
 const uri = process.env.MONGODB_URI;
 const databaseName = process.env.MONGODB_DATABASE || "eatone";
-let client, database;
+let client, database, initPromise;
 
 const clean = (sql) =>
   sql.replace(/\s+FOR UPDATE\s*$/i, "").replace(/\s+/g, " ").trim();
@@ -23,7 +23,22 @@ export function mongoWhere(sql, params) {
     const comparison = part.match(/^(?:\w+\.)?(\w+)\s*(<>|>=|<=|=|>|<)\s*\?$/);
     const literal = part.match(/^(?:\w+\.)?(\w+)\s*=\s*'([^']*)'$/);
     const field = comparison?.[1] || literal?.[1];
-    if (!field || Object.hasOwn(filter, field)) throw new Error("Unsupported Mongo filter condition.");
+    if (!field) throw new Error("Unsupported Mongo filter condition.");
+    if (Object.hasOwn(filter, field)) {
+      if (!filter.$and) {
+        filter.$and = [{ [field]: filter[field] }];
+        delete filter[field];
+      }
+      if (comparison) {
+        const value = params[index++];
+        if (value === undefined) throw new Error("Missing Mongo filter parameter.");
+        const operator = comparison[2];
+        filter.$and.push({ [field]: operator === "=" ? value : { [mongoComparisons[operator]]: value } });
+      } else {
+        filter.$and.push({ [field]: literal[2] });
+      }
+      continue;
+    }
     if (comparison) {
       const value = params[index++];
       if (value === undefined) throw new Error("Missing Mongo filter parameter.");
@@ -59,7 +74,8 @@ async function select(sql, params, session) {
     return user ? [user] : [];
   }
   if (/FROM orders o JOIN users u/i.test(sql)) {
-    const orders = await collection("orders").find({}, options(session)).sort({ created_at: -1 }).toArray();
+    const filter = mongoWhere(sql, params);
+    const orders = await collection("orders").find(filter, options(session)).sort({ created_at: -1 }).toArray();
     const ids = [...new Set(orders.map((order) => order.user_id))];
     const users = await collection("users").find({ id: { $in: ids } }, options(session)).toArray();
     const emails = new Map(users.map((user) => [user.id, user.email]));
@@ -74,7 +90,7 @@ async function select(sql, params, session) {
   const projection = projectionFromSelect(sql);
   const findOptions = { ...options(session), ...(projection ? { projection: { _id: 0, ...projection } } : {}) };
   let cursor = collection(name).find(filter, findOptions);
-  if (/ORDER BY featured DESC,created_at DESC/i.test(sql)) cursor = cursor.sort({ featured: -1, created_at: -1 });
+  if (/ORDER BY featured DESC,\s*created_at DESC/i.test(sql)) cursor = cursor.sort({ featured: -1, created_at: -1 });
   else if (/ORDER BY created_at DESC/i.test(sql)) cursor = cursor.sort({ created_at: -1 });
   const rows = await cursor.toArray();
   return rows.map(({ _id, ...row }) => row);
@@ -91,9 +107,29 @@ async function insert(sql, params, session) {
   const updateConflict = /ON CONFLICT\([^)]*\) DO UPDATE/i.test(sql);
   try {
     if (updateConflict) {
+      const updateSetMatch = sql.match(/DO UPDATE SET\s+(.+)$/i)?.[1];
+      const setOnUpdate = {};
+      if (updateSetMatch) {
+        for (const piece of updateSetMatch.split(",").map((s) => s.trim())) {
+          let m;
+          if ((m = piece.match(/^(\w+)\s*=\s*excluded\.(\w+)$/i))) {
+            setOnUpdate[m[1]] = document[m[2]];
+          } else if ((m = piece.match(/^(\w+)\s*=\s*'([^']*)'$/))) {
+            setOnUpdate[m[1]] = m[2];
+          } else if ((m = piece.match(/^(\w+)\s*=\s*(\d+)$/))) {
+            setOnUpdate[m[1]] = Number(m[2]);
+          }
+        }
+      }
+      const onInsert = Object.fromEntries(
+        Object.entries(document).filter(([k]) => !Object.hasOwn(setOnUpdate, k)),
+      );
+      const updateDoc = Object.keys(setOnUpdate).length
+        ? { $set: setOnUpdate, ...(Object.keys(onInsert).length ? { $setOnInsert: onInsert } : {}) }
+        : { $set: document };
       await collection(name).updateOne(
         { [conflictField]: document[conflictField] },
-        { $set: document },
+        updateDoc,
         { ...options(session), upsert: true },
       );
     } else if (ignoreConflict) {
@@ -126,6 +162,7 @@ async function update(sql, params, session) {
     let part;
     if ((part = piece.match(/^(\w+)=\?$/))) set[part[1]] = params[parameterIndex++];
     else if ((part = piece.match(/^(\w+)=\1-\?$/))) inc[part[1]] = -Number(params[parameterIndex++]);
+    else if ((part = piece.match(/^(\w+)=\1\+\?$/))) inc[part[1]] = Number(params[parameterIndex++]);
     // An explicit null still occupies a sparse unique index in MongoDB.
     else if ((part = piece.match(/^(\w+)=NULL$/i))) unset[part[1]] = "";
     else if ((part = piece.match(/^(\w+)='([^']*)'$/))) set[part[1]] = part[2];
@@ -164,31 +201,41 @@ function adapter(session) {
 }
 
 export async function initMongo() {
-  if (!database) {
-    if (!uri) throw new Error("MONGODB_URI is not configured.");
-    client = new MongoClient(uri, { maxPoolSize: process.env.VERCEL ? 5 : 10 });
-    await client.connect();
-    database = client.db(databaseName);
-    await Promise.all([
-      collection("users").createIndex({ id: 1 }, { unique: true }),
-      collection("users").createIndex({ email: 1 }, { unique: true }),
-      collection("sessions").createIndex({ token: 1 }, { unique: true }),
-      collection("sessions").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
-      collection("products").createIndex({ id: 1 }, { unique: true }),
-      collection("products").createIndex({ slug: 1 }, { unique: true }),
-      collection("orders").createIndex({ id: 1 }, { unique: true }),
-      collection("orders").createIndex({ idempotency_key: 1 }, { unique: true }),
-      collection("orders").createIndex({ payment_id: 1 }, { unique: true, sparse: true }),
-      collection("orders").createIndex({ provider_order_id: 1 }, { unique: true, sparse: true }),
-      collection("wishlist").createIndex({ user_id: 1, product_id: 1 }, { unique: true }),
-      collection("addresses").createIndex({ user_id: 1 }, { unique: true }),
-      collection("carts").createIndex({ user_id: 1 }, { unique: true }),
-      collection("password_resets").createIndex({ email: 1 }, { unique: true }),
-      collection("settings").createIndex({ id: 1 }, { unique: true }),
-      collection("subscribers").createIndex({ email: 1 }, { unique: true }),
-      collection("product_views").createIndex({ id: 1 }, { unique: true }),
-    ]);
+  if (database) return;
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (!uri) throw new Error("MONGODB_URI is not configured.");
+      client = new MongoClient(uri, { maxPoolSize: process.env.VERCEL ? 5 : 10 });
+      await client.connect();
+      database = client.db(databaseName);
+      await Promise.all([
+        collection("users").createIndex({ id: 1 }, { unique: true }),
+        collection("users").createIndex({ email: 1 }, { unique: true }),
+        collection("sessions").createIndex({ token: 1 }, { unique: true }),
+        collection("sessions").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
+        collection("products").createIndex({ id: 1 }, { unique: true }),
+        collection("products").createIndex({ slug: 1 }, { unique: true }),
+        collection("products").createIndex({ status: 1 }),
+        collection("orders").createIndex({ id: 1 }, { unique: true }),
+        collection("orders").createIndex({ user_id: 1 }),
+        collection("orders").createIndex({ idempotency_key: 1 }, { unique: true }),
+        collection("orders").createIndex({ payment_id: 1 }, { unique: true, sparse: true }),
+        collection("orders").createIndex({ provider_order_id: 1 }, { unique: true, sparse: true }),
+        collection("wishlist").createIndex({ user_id: 1, product_id: 1 }, { unique: true }),
+        collection("addresses").createIndex({ user_id: 1 }, { unique: true }),
+        collection("carts").createIndex({ user_id: 1 }, { unique: true }),
+        collection("password_resets").createIndex({ email: 1 }, { unique: true }),
+        collection("settings").createIndex({ id: 1 }, { unique: true }),
+        collection("subscribers").createIndex({ email: 1 }, { unique: true }),
+        collection("product_views").createIndex({ id: 1 }, { unique: true }),
+        collection("product_views").createIndex({ product_id: 1, viewed_at: 1 }),
+      ]);
+    })().catch((err) => {
+      initPromise = undefined;
+      throw err;
+    });
   }
+  await initPromise;
 }
 
 export const mongoQuery = (...args) => adapter()( ...args);
@@ -201,6 +248,7 @@ export async function mongoTransaction(fn) {
   }
 }
 export async function closeMongo() {
+  initPromise = undefined;
   if (client) await client.close();
   client = undefined;
   database = undefined;

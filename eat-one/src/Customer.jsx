@@ -35,6 +35,7 @@ export function Login({ admin = false }) {
   const forgot = mode === "forgot";
   const reset = mode === "reset";
   const params = new URLSearchParams(route.split("?")[1]);
+  const oauthError = params.get("error") || "";
   const rawNext = params.get("next");
   const next =
     rawNext?.startsWith("/") && !rawNext.startsWith("//")
@@ -175,10 +176,10 @@ export function Login({ admin = false }) {
             name="email"
             type="email"
             autoComplete="email"
-            defaultValue={reset ? resetEmail : admin ? "eatonebusiness@gmail.com" : ""}
+            defaultValue={reset ? resetEmail : ""}
             readOnly={reset && !!resetEmail}
             required
-            placeholder="you@example.com"
+            placeholder={admin ? "admin@eatone.store" : "you@example.com"}
           />
         </label>
         {reset && (
@@ -209,9 +210,9 @@ export function Login({ admin = false }) {
           </label>
         )}
         {info && <p className="coupon-success">{info}</p>}
-        {error && (
+        {(error || oauthError) && (
           <p role="alert" className="form-error">
-            {error}
+            {error || oauthError}
           </p>
         )}
         <button className="button" disabled={busy}>
@@ -226,6 +227,21 @@ export function Login({ admin = false }) {
                   : "Sign in"}
           <ArrowUpRight size={18} />
         </button>
+        {!admin && !forgot && !reset && config?.googleLoginEnabled && (
+          <a
+            className="outline-button"
+            href={`/api/auth/google?next=${encodeURIComponent(next)}`}
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+            </svg>
+            Continue with Google
+          </a>
+        )}
         <p className="auth-switch">
           {forgot || reset ? (
             <button
@@ -311,10 +327,10 @@ export function AddressFields({ address, setAddress }) {
           {label}
           <input
             name={key}
-            value={address[key]}
+            value={address[key] ?? ""}
             onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
             autoComplete={auto}
-            required
+            required={key !== "line2"}
             pattern={
               key === "pincode"
                 ? "[1-9][0-9]{5}"
@@ -589,7 +605,13 @@ export function TrackOrder() {
     {error && <p className="form-error" role="alert">{error}</p>}
     {order && <article className="order-card">
       <div className="order-heading"><div><strong>{order.id}</strong><small>{new Date(order.created_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</small></div><span className={`status ${order.status}`}>{order.status}</span><strong>{money(order.total)}</strong></div>
-      <div className="order-progress">{steps.map((step, index) => <div className={steps.indexOf(order.status) >= index ? "done" : ""} key={step}><span>{steps.indexOf(order.status) >= index ? <Check size={12}/> : index + 1}</span>{step}</div>)}</div>
+      {["canceled", "expired"].includes(order.status) ? (
+        <p className="test-note">This order was {order.status}.</p>
+      ) : order.status === "pending" ? (
+        <p className="payment-pending">Awaiting payment verification.</p>
+      ) : (
+        <div className="order-progress">{steps.map((step, index) => <div className={steps.indexOf(order.status) >= index ? "done" : ""} key={step}><span>{steps.indexOf(order.status) >= index ? <Check size={12}/> : index + 1}</span>{step}</div>)}</div>
+      )}
       {order.tracking && (
         <div className="tracking-box">
           <p><strong>Courier tracking:</strong> {order.tracking}</p>
@@ -614,18 +636,18 @@ export function TrackOrder() {
                 Track on courier site <ArrowUpRight size={15} />
               </a>
             )}
-            <a
-              className="text-link"
-              href={`https://wa.me/${config?.settings?.whatsapp || "918618401072"}?text=${encodeURIComponent(`Hi EatOne! Need help with order ${order.id}.`)}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Need help? WhatsApp <ArrowUpRight size={14} />
-            </a>
           </div>
         </div>
       )}
-      <div className="order-items">{order.items.map((item) => <div key={item.id}><img src={item.image} alt=""/><span>{item.name}<small>{item.quantity} × {item.weight}</small></span><strong>{money(item.quantity * item.price)}</strong></div>)}</div>
+      <a
+        className="text-link"
+        href={`https://wa.me/${config?.settings?.whatsapp || "918618401072"}?text=${encodeURIComponent(`Hi EatOne! Need help with order ${order.id}.`)}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Need help? WhatsApp <ArrowUpRight size={14} />
+      </a>
+      <div className="order-items">{order.items.map((item) => <div key={`${item.id}-${item.weight}`}><img src={item.image} alt={item.name}/><span>{item.name}<small>{item.quantity} × {item.weight}</small></span><strong>{money(item.quantity * item.price)}</strong></div>)}</div>
     </article>}
   </section>;
 }
@@ -638,10 +660,15 @@ export function OrderCard({ order: o, reload, admin = false }) {
       );
       return matched ? matched.name : "Custom / Other";
     }),
-    [tracking, setTracking] = useState(o.tracking),
+    [tracking, setTracking] = useState(o.tracking || ""),
     [trackingUrl, setTrackingUrl] = useState(o.tracking_url || ""),
     [busy, setBusy] = useState(false),
     [showUpiForm, setShowUpiForm] = useState(false);
+  useEffect(() => {
+    setStatus(o.status);
+    setTracking(o.tracking || "");
+    setTrackingUrl(o.tracking_url || "");
+  }, [o.id, o.status, o.tracking, o.tracking_url]);
   const steps = ["confirmed", "packing", "shipped", "delivered"];
   return (
     <article className="order-card">
@@ -668,17 +695,39 @@ export function OrderCard({ order: o, reload, admin = false }) {
           <p>{o.payment_status === "rejected" ? "The payment details did not match. Please submit the correct UPI transaction details." : "Pay by UPI and submit the transaction ID and screenshot for verification."}</p>
           {!admin && (
             <>
-              <button
-                type="button"
-                className={showUpiForm ? "outline-button" : "button"}
-                onClick={() => setShowUpiForm((v) => !v)}
-              >
-                {showUpiForm
-                  ? "Hide UPI payment details"
-                  : o.payment_status === "rejected"
-                    ? "Resubmit UPI payment proof"
-                    : "Pay by UPI & upload proof"}
-              </button>
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className={showUpiForm ? "outline-button" : "button"}
+                  onClick={() => setShowUpiForm((v) => !v)}
+                >
+                  {showUpiForm
+                    ? "Hide UPI payment details"
+                    : o.payment_status === "rejected"
+                      ? "Resubmit UPI payment proof"
+                      : "Pay by UPI & upload proof"}
+                </button>
+                <button
+                  type="button"
+                  className="outline-button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!confirm(`Cancel order ${o.id}?`)) return;
+                    setBusy(true);
+                    try {
+                      await api(`/orders/${o.id}/cancel`, { method: "POST" });
+                      toast("Order canceled.");
+                      reload();
+                    } catch (e) {
+                      toast(e.message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Cancel order
+                </button>
+              </div>
               {showUpiForm && (
                 <UpiPaymentProof
                   order={o}
@@ -723,6 +772,10 @@ export function OrderCard({ order: o, reload, admin = false }) {
             Check payment status
           </button>
         </div>
+      ) : o.status === "canceled" || o.payment_status === "expired" ? (
+        <div className="payment-pending">
+          <p>This order was {o.status === "canceled" ? "canceled" : "expired"}.</p>
+        </div>
       ) : (
         <div className="order-progress">
           {steps.map((s, i) => (
@@ -737,7 +790,7 @@ export function OrderCard({ order: o, reload, admin = false }) {
       )}
       <div className="order-items">
         {o.items.map((i) => (
-          <div key={i.id}>
+          <div key={`${i.id}-${i.weight}`}>
             <img src={i.image} alt={i.name} />
             <span>
               {i.name}
@@ -831,7 +884,7 @@ export function OrderCard({ order: o, reload, admin = false }) {
           <label>
             Status
             <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              {steps.map((s) => (
+              {[...steps, "canceled"].map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </select>
@@ -852,7 +905,7 @@ export function OrderCard({ order: o, reload, admin = false }) {
                       : nextCourier;
                 setTracking(nextTracking);
                 const autoUrl = buildCourierUrl(nextCourier, idOnly);
-                if (autoUrl) setTrackingUrl(autoUrl);
+                setTrackingUrl(autoUrl);
               }}
             >
               {COURIER_PARTNERS.map((p) => (
@@ -995,10 +1048,10 @@ export function Checkout() {
     [coupon, setCoupon] = useState(null),
     [couponMessage, setCouponMessage] = useState("");
   const key = useRef(crypto.randomUUID());
-  const cartFingerprint = JSON.stringify(cart);
+  const checkoutFingerprint = JSON.stringify({ cart, address, coupon: coupon?.code || "" });
   useEffect(() => {
     key.current = crypto.randomUUID();
-  }, [cartFingerprint]);
+  }, [checkoutFingerprint]);
   useEffect(() => {
     if (!user) {
       setAddress(blankAddress);
@@ -1161,9 +1214,11 @@ export function Checkout() {
           },
         },
       });
-      checkout.on("payment.failed", () => {
+      checkout.on("payment.failed", (resp) => {
+        setBusy(false);
         setError(
-          "Payment did not complete. You can retry in the payment window.",
+          resp?.error?.description ||
+            "Payment did not complete. You can retry in the payment window.",
         );
       });
       checkout.open();
@@ -1253,7 +1308,13 @@ export function Checkout() {
           </div>
           <div className="summary-line">
             <span>Shipping</span>
-            <span>{shipping ? money(shipping) : "Calculated from address"}</span>
+            <span>
+              {hasShippingDestination
+                ? shipping
+                  ? money(shipping)
+                  : "Free"
+                : "Calculated from address"}
+            </span>
           </div>
           <div className="coupon-box">
             <label>Coupon code

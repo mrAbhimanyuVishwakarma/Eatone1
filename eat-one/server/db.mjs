@@ -49,6 +49,7 @@ if (mongo) {
         ? 1
         : 10;
   pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max, ssl });
+  pool.on("error", (err) => console.error("Postgres pool error:", err));
 } else {
   const file = process.env.SQLITE_PATH || "data/eat-one.sqlite";
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -111,13 +112,17 @@ export async function transaction(fn) {
     }
   }
   return exclusive(async () => {
+    let began = false;
     try {
       sqlite.exec("BEGIN IMMEDIATE");
+      began = true;
       const result = await fn(rawQuery);
       sqlite.exec("COMMIT");
       return result;
     } catch (e) {
-      sqlite.exec("ROLLBACK");
+      if (began) {
+        try { sqlite.exec("ROLLBACK"); } catch {}
+      }
       throw e;
     }
   });

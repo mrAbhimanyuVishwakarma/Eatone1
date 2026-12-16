@@ -1,5 +1,6 @@
-const SOUTH_STATES = ["andhra pradesh", "goa", "kerala", "tamil nadu", "telangana"];
-const NORTH_METROS = ["ahmedabad", "delhi", "kolkata", "mumbai", "pune"];
+const SOUTH_STATES = ["andhra pradesh", "andra pradesh", "goa", "kerala", "tamil nadu", "telangana", "puducherry", "pondicherry"];
+const BANGALORE_CITIES = ["bengaluru", "bangalore", "banglore", "blr"];
+const NORTH_METROS = ["ahmedabad", "amdavad", "delhi", "new delhi", "kolkata", "calcutta", "mumbai", "navi mumbai", "bombay", "pune"];
 
 const RATES = {
   bangalore: { upto2500: [65, 75, 120, 160, 200], extra500: 40, over5PerKg: 55 },
@@ -13,6 +14,24 @@ function normalized(value) {
   return String(value || "").trim().toLowerCase();
 }
 
+function zoneFromPincode(pincode) {
+  const pin = String(pincode || "").trim();
+  if (!/^[1-9]\d{5}$/.test(pin)) return null;
+  const prefix3 = Number(pin.slice(0, 3));
+  if (prefix3 === 560) return "bangalore";
+  if (prefix3 >= 561 && prefix3 <= 591) return "karnataka";
+  if (
+    prefix3 === 403 ||
+    (prefix3 >= 500 && prefix3 <= 535) ||
+    (prefix3 >= 600 && prefix3 <= 643) ||
+    (prefix3 >= 670 && prefix3 <= 695)
+  ) {
+    return "south";
+  }
+  if ([110, 380, 400, 411, 700].includes(prefix3)) return "northMetro";
+  return null;
+}
+
 export function productWeightGrams(weight) {
   const text = normalized(weight).replace(/,/g, "");
   const match = text.match(/([0-9]+(?:\.[0-9]+)?)\s*(kg|kgs|kilogram|kilograms|g|gm|gms|gram|grams)\b/);
@@ -24,10 +43,11 @@ export function productWeightGrams(weight) {
 export function shippingZone(address = {}) {
   const city = normalized(address.city);
   const state = normalized(address.state);
-  if (["bengaluru", "bangalore"].includes(city)) return "bangalore";
-  if (state === "karnataka") return "karnataka";
-  if (SOUTH_STATES.includes(state)) return "south";
-  if (NORTH_METROS.includes(city)) return "northMetro";
+  const pinZone = zoneFromPincode(address.pincode);
+  if (BANGALORE_CITIES.includes(city) || pinZone === "bangalore") return "bangalore";
+  if (state === "karnataka" || pinZone === "karnataka") return "karnataka";
+  if (SOUTH_STATES.includes(state) || pinZone === "south") return "south";
+  if (NORTH_METROS.includes(city) || state === "delhi" || pinZone === "northMetro") return "northMetro";
   return "north";
 }
 

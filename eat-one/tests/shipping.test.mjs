@@ -27,3 +27,18 @@ test("uses destination-specific rates and rejects more than 10 kg", () => {
   assert.equal(calculateShipping([item("6 kg")], { city: "Jaipur", state: "Rajasthan" }).fee, 75000);
   assert.throws(() => calculateShipping([item("10.5 kg")], { city: "Delhi", state: "Delhi" }), /above 10 kg/);
 });
+
+test("calculates by total quantity weight and resolves zones via PIN code & city aliases", () => {
+  // 2 x 500 g + 1 x 750 g = 1750 g (1.5 kg - 2 kg tier)
+  const multi = [item("500 g", 2), item("750 g", 1)];
+  assert.equal(calculateShipping(multi, { city: "Whitefield", state: "Karnataka", pincode: "560066" }).fee, 16000);
+  assert.equal(calculateShipping(multi, { city: "Mysuru", state: "Karnataka", pincode: "570001" }).fee, 20500);
+  assert.equal(calculateShipping(multi, { city: "Hyderabad", state: "Telangana", pincode: "500001" }).fee, 24000);
+  assert.equal(calculateShipping(multi, { city: "New Delhi", state: "Delhi", pincode: "110001" }).fee, 28000);
+
+  // 5 kg vs >5 kg boundary per Excel rate card
+  assert.equal(calculateShipping([item("500 g", 10)], { city: "Bengaluru", state: "Karnataka", pincode: "560001" }).fee, 40000);
+  assert.equal(calculateShipping([item("500 g", 11)], { city: "Bengaluru", state: "Karnataka", pincode: "560001" }).fee, 33000);
+  assert.equal(calculateShipping([item("1 kg", 6)], { city: "New Delhi", state: "Delhi", pincode: "110001" }).fee, 66000);
+  assert.equal(calculateShipping([item("1 kg", 6)], { city: "Jaipur", state: "Rajasthan", pincode: "302001" }).fee, 75000);
+});

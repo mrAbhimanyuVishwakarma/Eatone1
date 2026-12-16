@@ -640,7 +640,8 @@ export function OrderCard({ order: o, reload, admin = false }) {
     }),
     [tracking, setTracking] = useState(o.tracking),
     [trackingUrl, setTrackingUrl] = useState(o.tracking_url || ""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [showUpiForm, setShowUpiForm] = useState(false);
   const steps = ["confirmed", "packing", "shipped", "delivered"];
   return (
     <article className="order-card">
@@ -665,7 +666,28 @@ export function OrderCard({ order: o, reload, admin = false }) {
       {o.payment_mode === "upi_manual" && ["pending", "rejected"].includes(o.payment_status) ? (
         <div className="payment-pending">
           <p>{o.payment_status === "rejected" ? "The payment details did not match. Please submit the correct UPI transaction details." : "Pay by UPI and submit the transaction ID and screenshot for verification."}</p>
-          {!admin && <UpiPaymentProof order={o} reload={reload} />}
+          {!admin && (
+            <>
+              <button
+                type="button"
+                className={showUpiForm ? "outline-button" : "button"}
+                onClick={() => setShowUpiForm((v) => !v)}
+              >
+                {showUpiForm
+                  ? "Hide UPI payment details"
+                  : o.payment_status === "rejected"
+                    ? "Resubmit UPI payment proof"
+                    : "Pay by UPI & upload proof"}
+              </button>
+              {showUpiForm && (
+                <UpiPaymentProof
+                  order={o}
+                  reload={reload}
+                  onSubmitted={() => setShowUpiForm(false)}
+                />
+              )}
+            </>
+          )}
         </div>
       ) : o.payment_status === "awaiting_verification" ? (
         <div className="payment-pending">

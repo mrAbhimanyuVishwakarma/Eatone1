@@ -1023,6 +1023,19 @@ function Cart({ close }) {
     return { ...i, p, v, key: cartItemKey(i) };
   });
   const subtotal = rows.reduce((a, i) => a + (i.v?.price || 0) * i.quantity, 0);
+  const bulkProductNames = [
+    ...new Set(
+      rows
+        .filter(
+          (i) =>
+            i.p &&
+            cart
+              .filter((x) => x.id === i.p.id)
+              .reduce((sum, x) => sum + x.quantity, 0) >= MAX_PACKS_PER_PRODUCT,
+        )
+        .map((i) => i.p.name),
+    ),
+  ];
   useEffect(() => {
     const handler = (e) => {
       if (e.key === "Escape") close();
@@ -1128,18 +1141,6 @@ function Cart({ close }) {
                             <Plus size={13} />
                           </button>
                         </div>
-                        {cart
-                          .filter((x) => x.id === i.p.id)
-                          .reduce((sum, x) => sum + x.quantity, 0) >= MAX_PACKS_PER_PRODUCT && (
-                          <a
-                            href={bulkWhatsappUrl(config, i.p.name)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="cart-bulk-link"
-                          >
-                            Need more than {MAX_PACKS_PER_PRODUCT}? WhatsApp for bulk orders <ArrowUpRight size={12} />
-                          </a>
-                        )}
                       </div>
                       <strong>{money(i.quantity * i.v.price)}</strong>
                     </>
@@ -1159,6 +1160,16 @@ function Cart({ close }) {
               ))}
             </div>
             <div className="cart-total">
+              {bulkProductNames.length > 0 && (
+                <a
+                  href={bulkWhatsappUrl(config, bulkProductNames.join(", "))}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="cart-bulk-link"
+                >
+                  Need more than {MAX_PACKS_PER_PRODUCT}? WhatsApp for bulk orders <ArrowUpRight size={12} />
+                </a>
+              )}
               <div>
                 <span>Subtotal</span>
                 <strong>{money(subtotal)}</strong>

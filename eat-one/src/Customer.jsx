@@ -1014,7 +1014,16 @@ export function Checkout() {
             dispatched.
           </p>
         )}
-        {complete.payment_mode === "upi_manual" && complete.payment_status !== "awaiting_verification" && <UpiPaymentProof order={complete} reload={reload} onSubmitted={setComplete} />}
+        {complete.payment_mode === "upi_manual" && complete.payment_status !== "awaiting_verification" && (
+          <UpiPaymentProof
+            order={complete}
+            reload={reload}
+            onSubmitted={(order) => {
+              setComplete(order);
+              setCart([]);
+            }}
+          />
+        )}
         <Link className="button" to={user ? "/account/orders" : "/track-order"}>
           View your order <ArrowUpRight size={17} />
         </Link>
@@ -1079,7 +1088,13 @@ export function Checkout() {
         d.order.payment_mode === "upi_manual"
       ) {
         setComplete(d.order);
-        setCart([]);
+        if (
+          d.order.payment_status === "test_paid" ||
+          d.order.payment_status === "paid" ||
+          d.order.payment_status === "awaiting_verification"
+        ) {
+          setCart([]);
+        }
         await reload();
         setBusy(false);
         return;

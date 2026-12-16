@@ -1613,14 +1613,23 @@ if (production || process.env.SERVE_BUILT === "true") {
 }
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
+  const isDbConflict = !err.status && (err.code === "23505" || err.code === "ERR_SQLITE_ERROR");
   const status =
     err.status ||
-    (err.code === "23505" || err.code === "ERR_SQLITE_ERROR"
+    (isDbConflict
       ? 409
       : err instanceof multer.MulterError
         ? 400
         : 500);
-  if (status >= 500) console.error(err.message);
+  if (status >= 500 || isDbConflict) console.error(err.message);
+  const clientError =
+    status >= 500
+      ? "Something went wrong. Please try again."
+      : isDbConflict
+        ? "This record already exists or conflicts with an existing entry."
+        : err.code === "LIMIT_FILE_SIZE"
+          ? imageUploadSizeError
+          : err.message;
   if (
     req.method === "GET" &&
     String(req.headers.accept || "").includes("text/html") &&
@@ -1631,23 +1640,11 @@ app.use((err, req, res, next) => {
       : path.join(root, "public/500.html");
     return res.status(status).sendFile(file, (sendErr) => {
       if (sendErr && !res.headersSent) {
-        res.status(status).json({
-          error:
-            status >= 500
-              ? "Something went wrong. Please try again."
-              : err.message,
-        });
+        res.status(status).json({ error: clientError });
       }
     });
   }
-  res.status(status).json({
-    error:
-      status >= 500
-        ? "Something went wrong. Please try again."
-        : err.code === "LIMIT_FILE_SIZE"
-          ? imageUploadSizeError
-          : err.message,
-  });
+  res.status(status).json({ error: clientError });
 });
 if (!process.env.VERCEL) {
   const port = Number(process.env.PORT) || 3000;

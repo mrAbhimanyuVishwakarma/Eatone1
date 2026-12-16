@@ -14,6 +14,8 @@ import {
   Package,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Instagram,
   MapPin,
   Sparkles,
@@ -632,13 +634,23 @@ export function ProductCard({ p }) {
   const { add, wish, wishlist, config } = useStore();
   const variants = p.variants?.length ? p.variants : [{ weight: p.weight, price: p.price, mrp: p.mrp, pieces: p.pieces || "" }];
   const [selectedWeight, setSelectedWeight] = useState(variants[0].weight);
+  const [hoverAlt, setHoverAlt] = useState(false);
+  const secondImage = Array.isArray(p.images) ? p.images[1] : "";
   const active = resolveVariant(p, selectedWeight);
   const badgeText = p.badge || (p.featured ? config?.settings?.featuredBadgeText || "THE GOOD STUFF" : "");
   return (
     <article className="product-card">
-      <div className="product-photo">
+      <div
+        className={"product-photo " + (hoverAlt && secondImage ? "showing-card" : "")}
+        onMouseEnter={() => secondImage && setHoverAlt(true)}
+        onMouseLeave={() => setHoverAlt(false)}
+      >
         <Link to={"/product/" + p.slug}>
-          <img src={p.image} alt={p.name} loading="lazy" />
+          <img
+            src={hoverAlt && secondImage ? secondImage : p.image}
+            alt={hoverAlt && secondImage ? `${p.name} — Ingredients and highlights` : p.name}
+            loading="lazy"
+          />
         </Link>
         {badgeText && <span className="product-badge">{badgeText}</span>}
         <button
@@ -816,8 +828,10 @@ function Product({ slug }) {
       ? [{ weight: p.weight, price: p.price, mrp: p.mrp, pieces: p.pieces || "" }]
       : [];
   const [selectedWeight, setSelectedWeight] = useState("");
+  const [imageIdx, setImageIdx] = useState(0);
   useEffect(() => {
     setSelectedWeight(variants[0]?.weight || "");
+    setImageIdx(0);
   }, [p?.id]);
   useEffect(() => {
     if (p?.id)
@@ -846,7 +860,74 @@ function Product({ slug }) {
       </div>
       <div className="product-detail">
         <div className="detail-image">
-          <img src={p.image} alt={p.name} />
+          {(() => {
+            const gallery = [
+              ...new Set(
+                [p.image, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean),
+              ),
+            ];
+            const safeIdx = imageIdx < gallery.length ? imageIdx : 0;
+            const currentSrc = gallery[safeIdx] || p.image;
+            const isCard = safeIdx > 0;
+            return (
+              <>
+                <div className={"detail-gallery-main " + (isCard ? "is-card" : "")}>
+                  <img
+                    src={currentSrc}
+                    alt={isCard ? `${p.name} — Ingredients & highlights card` : p.name}
+                  />
+                  {gallery.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        className="detail-gallery-nav prev"
+                        aria-label="Previous product image"
+                        onClick={() =>
+                          setImageIdx((i) => (i - 1 + gallery.length) % gallery.length)
+                        }
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className="detail-gallery-nav next"
+                        aria-label="Next product image"
+                        onClick={() => setImageIdx((i) => (i + 1) % gallery.length)}
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                      <span className="detail-gallery-count">
+                        {safeIdx + 1} / {gallery.length}
+                      </span>
+                    </>
+                  )}
+                </div>
+                {gallery.length > 1 && (
+                  <div className="detail-thumbs" role="group" aria-label="Product photos">
+                    {gallery.map((src, idx) => (
+                      <button
+                        key={src}
+                        type="button"
+                        className={"detail-thumb " + (idx === safeIdx ? "active" : "")}
+                        aria-label={
+                          idx === 0
+                            ? `View ${p.name} photo`
+                            : `View ${p.name} ingredients and info card`
+                        }
+                        aria-pressed={idx === safeIdx}
+                        onClick={() => setImageIdx(idx)}
+                      >
+                        <img
+                          src={src}
+                          alt={idx === 0 ? `${p.name} thumbnail` : `${p.name} ingredients card thumbnail`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
         <div className="detail-copy">
           <span className="eyebrow">{p.category}</span>

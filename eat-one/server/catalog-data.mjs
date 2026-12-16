@@ -12,6 +12,7 @@ export const commonProductDefaults = {
   badge: "",
   pieces: "",
   highlights: "",
+  images: [],
 };
 
 export const catalogProducts = [
@@ -30,6 +31,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 134900, mrp: 134900, pieces: "66–70 pieces" },
     ],
     image: "/images/products/multi-nutrition-ladoo.png",
+    images: [
+      "/images/products/multi-nutrition-ladoo.png",
+      "/images/products/multi-nutrition-ladoo-2.jpg",
+    ],
     ingredients:
       "Flax seeds, pumpkin seeds, watermelon seeds, sunflower seeds, almonds, cashews, dates, pure ghee.",
     allergens:
@@ -53,6 +58,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 154900, mrp: 154900, pieces: "66–70 pieces" },
     ],
     image: "/images/products/pcod-multi-nutrition-ladoo.png",
+    images: [
+      "/images/products/pcod-multi-nutrition-ladoo.png",
+      "/images/products/pcod-multi-nutrition-ladoo-2.jpg",
+    ],
     ingredients:
       "Flax seeds, sesame seeds, pumpkin seeds, watermelon seeds, sunflower seeds, almonds, cashews, dates, walnuts, pistachios, makhana (fox nuts), pure ghee.",
     allergens:
@@ -76,6 +85,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 179900, mrp: 179900, pieces: "66–70 pieces" },
     ],
     image: "/images/products/choco-hazelnut-ladoo.png",
+    images: [
+      "/images/products/choco-hazelnut-ladoo.png",
+      "/images/products/choco-hazelnut-ladoo-2.jpg",
+    ],
     ingredients:
       "Cashews, almonds, flax seeds, sunflower seeds, pumpkin seeds, watermelon seeds, walnuts, pistachios, sesame seeds, unsweetened cocoa powder, dates, hazelnuts.",
     allergens:
@@ -99,6 +112,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 169900, mrp: 169900, pieces: "66–70 pieces" },
     ],
     image: "/images/products/gond-poppy-ladoo.png",
+    images: [
+      "/images/products/gond-poppy-ladoo.png",
+      "/images/products/gond-poppy-ladoo-2.jpg",
+    ],
     ingredients:
       "Gond (edible gum), cashews, almonds, walnuts, pistachios, makhana (fox nuts), dates, sesame seeds, flax seeds, pumpkin seeds, watermelon seeds, poppy seeds (khus khus), raisins, pure ghee.",
     allergens:
@@ -122,6 +139,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 154900, mrp: 154900, pieces: "66–70 pieces" },
     ],
     image: "/images/products/hair-growth-ladoo.png",
+    images: [
+      "/images/products/hair-growth-ladoo.png",
+      "/images/products/hair-growth-ladoo-2.jpg",
+    ],
     ingredients:
       "Aliv seeds (garden cress seeds), flax seeds, sunflower seeds, watermelon seeds, pumpkin seeds, white sesame seeds, fenugreek seeds, dates, pure ghee, almonds, walnuts, edible gum (gond), cardamom powder, dry ginger powder.",
     allergens:
@@ -145,6 +166,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 174900, mrp: 174900 },
     ],
     image: "/images/products/biotin-powder.png",
+    images: [
+      "/images/products/biotin-powder.png",
+      "/images/products/biotin-powder-2.jpg",
+    ],
     ingredients:
       "Pumpkin seeds, watermelon seeds, flax seeds, sunflower seeds, almonds, cashews, walnuts, pistachios, aliv (garden cress) seeds, sesame seeds, dry dates, makhana (fox nuts).",
     allergens:
@@ -168,6 +193,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 169900, mrp: 169900 },
     ],
     image: "/images/products/brazil-nut-ladoo.png",
+    images: [
+      "/images/products/brazil-nut-ladoo.png",
+      "/images/products/brazil-nut-ladoo-2.jpg",
+    ],
     ingredients:
       "Brazil nuts, flax seeds, pumpkin seeds, sunflower seeds, white sesame seeds, watermelon seeds, almonds, walnuts, makhana (fox nuts), aliv (garden cress) seeds, dates, cardamom powder, dry ginger powder.",
     allergens:
@@ -191,6 +220,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 134900, mrp: 134900 },
     ],
     image: "/images/products/granola.png",
+    images: [
+      "/images/products/granola.png",
+      "/images/products/granola-2.jpg",
+    ],
     ingredients:
       "Rolled oats, sunflower seeds, pumpkin seeds, watermelon seeds, flax seeds, almonds, walnuts, black raisins, honey, cinnamon powder.",
     allergens:
@@ -214,6 +247,10 @@ export const catalogProducts = [
       { weight: "1 kg", price: 169900, mrp: 169900, pieces: "66–70 pieces" },
     ],
     image: "/images/products/wedding-glow-ladoo.png",
+    images: [
+      "/images/products/wedding-glow-ladoo.png",
+      "/images/products/wedding-glow-ladoo-2.jpg",
+    ],
     ingredients:
       "Aliv seeds, flax seeds, black sesame seeds, pumpkin seeds, watermelon seeds, sunflower seeds, fenugreek seeds, makhana (fox nuts), almonds, walnuts, dates, cardamom powder, ginger powder.",
     allergens:
@@ -225,3 +262,7 @@ export const catalogProducts = [
 ];
 
 export const archivedSlugs = ["flax-pumpkin-sesame-ladoo"];
+
+export const catalogGalleryBySlug = new Map(
+  catalogProducts.map((item) => [item.slug, item.images || [item.image]]),
+);

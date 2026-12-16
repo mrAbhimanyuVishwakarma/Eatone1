@@ -43,6 +43,7 @@ const blank = {
   variants: [],
   stock: 0,
   image: "",
+  images: [],
   ingredients: "",
   allergens: "",
   nutrition: {
@@ -982,6 +983,66 @@ function ProductForm({ initial, close, saved }) {
               }}
             />
           </label>
+          <div style={{ marginTop: 18 }}>
+            <strong style={{ display: "block", fontSize: 13, marginBottom: 8 }}>
+              Gallery images (2nd+ image — e.g. ingredients &amp; info card)
+            </strong>
+            <div className="admin-gallery-grid">
+              {(p.images || []).filter((u) => u && u !== p.image).map((url, idx) => (
+                <div key={`${idx}-${url}`} className="admin-gallery-item">
+                  <img src={url} alt={`Gallery ${idx + 2}`} />
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() =>
+                      setP((prev) => ({
+                        ...prev,
+                        images: (prev.images || []).filter((u) => u !== url),
+                      }))
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <label className="outline-button" style={{ cursor: "pointer", width: "fit-content" }}>
+                <Upload size={16} />
+                {uploading ? "Uploading…" : "Add gallery image"}
+                <input
+                  type="file"
+                  hidden
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploading}
+                  onChange={async (e) => {
+                    const f = e.target.files[0];
+                    if (!f) return;
+                    if (f.size > imageUploadMaxBytes) {
+                      setError(imageUploadSizeError);
+                      return;
+                    }
+                    setUploading(true);
+                    setError("");
+                    try {
+                      const data = new FormData();
+                      data.append("image", f);
+                      const result = await api("/admin/upload", {
+                        method: "POST",
+                        body: data,
+                      });
+                      setP((prev) => ({
+                        ...prev,
+                        images: [...new Set([prev.image, ...(prev.images || []), result.url].filter(Boolean))],
+                      }));
+                    } catch (err) {
+                      setError(err.message);
+                    } finally {
+                      setUploading(false);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          </div>
         </section>
         <section className="panel">
           <h2>03 · Weights, prices &amp; stock</h2>

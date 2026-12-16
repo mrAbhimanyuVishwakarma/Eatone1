@@ -11,6 +11,7 @@ import { calculateShipping, productWeightGrams } from "../src/shipping.js";
 import { imageUploadMaxBytes, imageUploadSizeError } from "../src/upload-limits.js";
 import { fileURLToPath } from "node:url";
 import { query, transaction, initDB, postgres, mongo } from "./db.mjs";
+import { catalogGalleryBySlug } from "./catalog-data.mjs";
 import {
   sendOtpEmail,
   sendOrderPlacedEmail,
@@ -236,6 +237,23 @@ const parseVariants = (raw) => {
     return [];
   }
 };
+const parseImages = (raw, primaryImage, slug) => {
+  let list = [];
+  if (Array.isArray(raw)) list = raw;
+  else {
+    try {
+      const parsed = JSON.parse(raw || "[]");
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+  const clean = list.map((u) => String(u || "").trim()).filter(Boolean);
+  if (!clean.length && slug && catalogGalleryBySlug.has(slug)) {
+    return [...new Set([primaryImage, ...catalogGalleryBySlug.get(slug)].filter(Boolean))];
+  }
+  return [...new Set([primaryImage, ...clean].filter(Boolean))];
+};
 const normWeight = (w) => String(w || "").trim().toLowerCase().replace(/\s+/g, "");
 const parseProduct = (p) => ({
   ...p,
@@ -246,6 +264,7 @@ const parseProduct = (p) => ({
   badge: p.badge || "",
   pieces: p.pieces || "",
   highlights: p.highlights || "",
+  images: parseImages(p.images, p.image, p.slug),
   nutrition: JSON.parse(p.nutrition),
   variants: parseVariants(p.variants),
 });
@@ -1467,6 +1486,7 @@ const fields = [
   "variants",
   "stock",
   "image",
+  "images",
   "ingredients",
   "allergens",
   "nutrition",
@@ -1479,6 +1499,16 @@ const fields = [
   "status",
   "featured",
 ];
+function isAllowedImageUrl(image) {
+  return (
+    /^\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/.test(image) ||
+    /^\/api\/media\/products\/[a-f0-9-]+\.(jpg|png|webp)$/.test(image) ||
+    /^\/images\/[a-zA-Z0-9._\/-]+$/.test(image) ||
+    /^https:\/\/[a-zA-Z0-9.-]+\.public\.blob\.vercel-storage\.com\/[a-zA-Z0-9._\/-]+$/.test(
+      image,
+    )
+  );
+}
 function productValue(b) {
   const name = str(b.name, "Product name", 2, 100);
   const price = int(b.price, "Price in paise", 100, 10000000);
@@ -1487,18 +1517,20 @@ function productValue(b) {
   if (!["draft", "live", "archived"].includes(status))
     throw fail("Invalid product status.");
   const image = str(b.image || "", "Image", 0, 1000);
-  if (
-    image &&
-    !/^\/uploads\/[a-f0-9-]+\.(jpg|png|webp)$/.test(image) &&
-    !/^\/api\/media\/products\/[a-f0-9-]+\.(jpg|png|webp)$/.test(image) &&
-    !/^\/images\/[a-zA-Z0-9._\/-]+$/.test(image) &&
-    !/^https:\/\/[a-zA-Z0-9.-]+\.public\.blob\.vercel-storage\.com\/[a-zA-Z0-9._\/-]+$/.test(
-      image,
-    )
-  )
+  if (image && !isAllowedImageUrl(image))
     throw fail("Please upload a product image.");
   if (status === "live" && !image)
     throw fail("Upload a product image before publishing.");
+  const images = [];
+  if (image) images.push(image);
+  if (Array.isArray(b.images)) {
+    for (const extra of b.images.slice(0, 6)) {
+      const url = str(extra || "", "Gallery image", 0, 1000);
+      if (!url) continue;
+      if (!isAllowedImageUrl(url)) throw fail("Invalid gallery image URL.");
+      if (!images.includes(url)) images.push(url);
+    }
+  }
   const nutrition = {};
   for (const key of [
     "serving",
@@ -1542,6 +1574,7 @@ function productValue(b) {
     variants: JSON.stringify(variants),
     stock: int(b.stock, "Stock", 0, 1000000),
     image,
+    images: JSON.stringify(images),
     ingredients: str(b.ingredients, "Ingredients", 1, 3000),
     allergens: str(b.allergens, "Allergens", 1, 1000),
     nutrition: JSON.stringify(nutrition),

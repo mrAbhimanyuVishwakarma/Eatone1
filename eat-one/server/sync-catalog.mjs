@@ -18,6 +18,7 @@ try {
     "weight",
     "variants",
     "image",
+    "images",
     "ingredients",
     "allergens",
     "benefits",
@@ -42,6 +43,7 @@ try {
         ...item,
         mrp: item.mrp || item.price,
         variants: JSON.stringify(item.variants || []),
+        images: JSON.stringify(item.images || (item.image ? [item.image] : [])),
       };
       const [existing] = await q("SELECT id FROM products WHERE slug=?", [
         p.slug,

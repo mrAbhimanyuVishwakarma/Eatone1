@@ -27,6 +27,7 @@ try {
     "badge",
     "pieces",
     "highlights",
+    "images",
   ];
   const inserted = await transaction(async (q) => {
     let count = 0;
@@ -36,6 +37,7 @@ try {
         ...item,
         mrp: item.mrp || item.price,
         variants: JSON.stringify(item.variants || []),
+        images: JSON.stringify(item.images || (item.image ? [item.image] : [])),
       };
       // Existing rows belong to the owner: preserve prices, stock and visibility.
       const rows = await q(

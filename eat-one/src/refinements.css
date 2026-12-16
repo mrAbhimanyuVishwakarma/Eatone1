@@ -1455,3 +1455,117 @@ header nav.mobile-nav {
     padding: 30px 22px;
   }
 }
+
+.product-photo.showing-card img {
+  object-fit: contain;
+  background: #fcf9f1;
+}
+.detail-image {
+  background: transparent;
+  border-radius: 10px;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.detail-gallery-main {
+  position: relative;
+  background: #e8ecd9;
+  border: 1px solid #dce0ce;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.detail-gallery-main.is-card {
+  background: #fcf9f1;
+}
+.detail-gallery-main img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+}
+.detail-gallery-main.is-card img {
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
+  max-height: 680px;
+  margin-inline: auto;
+}
+.detail-gallery-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: #fffdf7e8;
+  color: #304b32;
+  border: 1px solid #dce0ce;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px #304b3218;
+}
+.detail-gallery-nav:hover {
+  background: #304b32;
+  color: #fffdf7;
+}
+.detail-gallery-nav.prev {
+  left: 12px;
+}
+.detail-gallery-nav.next {
+  right: 12px;
+}
+.detail-gallery-count {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #304b32d9;
+  color: #fffdf7;
+  font-size: 11px;
+  font-weight: 600;
+}
+.detail-thumbs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.detail-thumb {
+  width: 72px;
+  height: 86px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 2px solid #dce0ce;
+  background: #fcf9f1;
+  overflow: hidden;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.detail-thumb.active {
+  border-color: #304b32;
+}
+.detail-thumb img {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.admin-gallery-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+.admin-gallery-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+.admin-gallery-item img {
+  width: 84px;
+  height: 108px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #dce0ce;
+}

@@ -31,6 +31,7 @@ test("catalog import preserves owner edits, sold stock and store settings", asyn
     const product = db
       .prepare("SELECT * FROM products ORDER BY slug LIMIT 1")
       .get();
+    assert.equal(JSON.parse(product.images).length, 2);
     db.prepare(
       "UPDATE products SET stock=0,price=12345,name=?,status='archived',featured=0,image=? WHERE id=?",
     ).run("Owner's revised snack", "/uploads/owner.webp", product.id);

@@ -259,7 +259,7 @@ test("accounts, inventory, manual UPI checkout, proof privacy and fulfilment", a
   assert.equal(r.data.order.id, orderId);
   assert.equal((await req("/checkout", { method: "POST", cookie: otherGuest, body })).status, 409);
   assert.equal((await req("/guest/orders", { cookie: otherGuest })).data.orders.length, 0);
-  assert.equal((await req("/guest/orders", { cookie: guestCookie })).data.orders[0].id, orderId);
+  assert.equal((await req("/guest/orders", { cookie: guestCookie })).data.orders.length, 0);
   const tracked = await req("/track-order", {
     method: "POST",
     body: { orderId, phone: address.phone },

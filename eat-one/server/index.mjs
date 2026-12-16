@@ -568,7 +568,8 @@ app.delete("/api/cart", requireUser, async (req, res) => {
 async function orderHistory(ownerId) {
   await expireAbandonedOrders();
   return (await query(
-    "SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC", [ownerId],
+    "SELECT * FROM orders WHERE user_id=? AND payment_status NOT IN ('pending', 'failed', 'expired') ORDER BY created_at DESC",
+    [ownerId],
   )).map(parseOrder);
 }
 app.get("/api/orders", requireUser, async (req, res) => {
@@ -702,15 +703,31 @@ app.post("/api/checkout", checkoutLimit, requireOrderOwnerSession, async (req, r
       return parseOrder(existing);
     }
     if (paymentMode === "razorpay" || paymentMode === "upi_manual") {
-      const [pending] = await q(
-        "SELECT COUNT(*) AS count FROM orders WHERE user_id=? AND payment_status='pending'",
+      const priorPending = await q(
+        "SELECT id, items FROM orders WHERE user_id=? AND status='pending' AND payment_status='pending' ORDER BY created_at ASC" +
+          (postgres ? " FOR UPDATE" : ""),
         [owner.id],
       );
-      if (Number(pending.count) >= 3)
-        throw fail(
-          "Please complete an existing pending order before starting another checkout.",
-          409,
-        );
+      if (priorPending.length >= 3) {
+        for (const old of priorPending.slice(0, priorPending.length - 2)) {
+          await q(
+            "UPDATE orders SET status='canceled', payment_status='expired' WHERE id=?",
+            [old.id],
+          );
+          let oldItems = [];
+          try {
+            oldItems = JSON.parse(old.items);
+          } catch {
+            oldItems = [];
+          }
+          for (const item of oldItems) {
+            await q("UPDATE products SET stock=stock-? WHERE id=?", [
+              -Number(item.quantity || 0),
+              item.id,
+            ]);
+          }
+        }
+      }
     }
     const items = [];
     let subtotal = 0;
